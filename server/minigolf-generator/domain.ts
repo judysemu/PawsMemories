@@ -38,8 +38,8 @@ const themes = ["backyard_summer", "desert_dunes", "pirate_cove", "snowy_village
 const mats = ["tee_mat", "fairway", "green", "rough", "sand", "water", "wood_plank", "stone", "metal"] as const;
 const presets = ["turf_fairway", "turf_green", "turf_rough", "sand", "water_still", "wood", "rubber", "stone", "metal_painted"] as const;
 const v = z.number().finite();
-const vec2 = z.tuple([v, v]);
-const vec3 = z.tuple([v, v, v]);
+const vec2 = z.tuple([v, v] as const);
+const vec3 = z.tuple([v, v, v] as const);
 const id = z.string().min(1).max(32).regex(/^[a-z0-9_]+$/);
 const matId = z.enum(mats);
 
@@ -64,7 +64,7 @@ const terrainSchema = z.object({
   min: vec2,
   max: vec2,
   z: v,
-  grid: z.tuple([z.number().int().min(1).max(64), z.number().int().min(1).max(64)]),
+  grid: z.tuple([z.number().int().min(1).max(64), z.number().int().min(1).max(64)] as const),
   matId,
   penalty: z.enum(["reset_to_tee", "reset_to_last_segment"]).optional(),
 }).strict();
@@ -218,7 +218,7 @@ function routeConnected(hole: MiniGolfHole, bounds: MiniGolfCoursePlan["envelope
 /** Empty issues means schema-valid and route-connected. This does not compile geometry. */
 export function validateMiniGolfCourse(input: unknown): MiniGolfValidationIssue[] {
   const parsed = MiniGolfCoursePlanSchema.safeParse(input);
-  if (!parsed.success) return parsed.error.issues.map(e => issue("V-SCHEMA", e.path, e.message));
+  if (!parsed.success) return parsed.error.issues.map(e => issue("V-SCHEMA", e.path.filter((part): part is string | number => typeof part === "string" || typeof part === "number"), e.message));
   const plan = parsed.data, out: MiniGolfValidationIssue[] = [];
   const env = plan.envelope;
   const spanX = env.playArea.max[0] - env.playArea.min[0];
