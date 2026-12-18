@@ -29,7 +29,7 @@ export const MINI_GOLF_LIMITS = {
   routeMarginM: 0.05,
   routeGridM: 0.05,
   clearRadiusM: 0.3,
-  maxGridCells: 4_000_000,
+  maxGridCells: 250_000,
   supportToleranceM: 0.02,
   joinToleranceM: 0.001,
 } as const;
@@ -118,7 +118,7 @@ export const MiniGolfCoursePlanSchema = z.object({
     timeOfDay: z.enum(["day", "dusk", "night"]),
   }).strict(),
   envelope: z.object({ min: vec3, max: vec3, playArea: z.object({ min: vec2, max: vec2 }).strict() }).strict(),
-  course: z.object({ holeCount: z.number().int(), holes: z.array(holeSchema).min(1).max(64) }).strict(),
+  course: z.object({ holeCount: z.number().int().min(1).max(MINI_GOLF_LIMITS.maxHoles), holes: z.array(holeSchema).min(1).max(MINI_GOLF_LIMITS.maxHoles) }).strict(),
 }).strict();
 
 export type MiniGolfCoursePlan = z.infer<typeof MiniGolfCoursePlanSchema>;
@@ -149,8 +149,9 @@ function closestPoint(x: number, y: number, a: readonly number[], b: readonly nu
   const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((x - a[0]!) * dx + (y - a[1]!) * dy) / len2));
   return { x: a[0]! + dx * t, y: a[1]! + dy * t, z: a[2]! + (b[2]! - a[2]!) * t, t };
 }
-function ribbonSurface(hole: MiniGolfHole, x: number, y: number) {
+function ribbonSurface(hole: MiniGolfHole, x: number, y: number, skipRibbonId?: string) {
   for (const ribbon of hole.ribbons) {
+    if (ribbon.id === skipRibbonId) continue;
     for (let i = 0; i + 1 < ribbon.nodes.length; i++) {
       const p = closestPoint(x, y, ribbon.nodes[i]!, ribbon.nodes[i + 1]!);
       if (Math.hypot(x - p.x, y - p.y) <= ribbon.width / 2) return { z: p.z, role: roleFor(ribbon.matId) };
@@ -220,6 +221,9 @@ export function validateMiniGolfCourse(input: unknown): MiniGolfValidationIssue[
   if (!parsed.success) return parsed.error.issues.map(e => issue("V-SCHEMA", e.path, e.message));
   const plan = parsed.data, out: MiniGolfValidationIssue[] = [];
   const env = plan.envelope;
+  const spanX = env.playArea.max[0] - env.playArea.min[0];
+  const spanY = env.playArea.max[1] - env.playArea.min[1];
+  if (spanX <= 0 || spanY <= 0 || spanX > 60 || spanY > 60 || env.playArea.min[0] < env.min[0] || env.playArea.min[1] < env.min[1] || env.playArea.max[0] > env.max[0] || env.playArea.max[1] > env.max[1]) out.push(issue("V-ENVELOPE", ["envelope", "playArea"], "Play area must be positive and contained within the envelope, with each span at most 60 m."));
   if (plan.course.holeCount !== plan.course.holes.length || plan.course.holes.length > MINI_GOLF_LIMITS.maxHoles) {
     out.push(issue("V-HOLE-COUNT", ["course"], "holeCount must match holes.length and be 1–18.", plan.course.holes.length, MINI_GOLF_LIMITS.maxHoles));
   }
@@ -243,6 +247,10 @@ export function validateMiniGolfCourse(input: unknown): MiniGolfValidationIssue[
       if ((p.kind === "water") !== (roleFor(p.matId) === "hazard_reset")) out.push(issue("V-COLLISION-ROLE", [...base, "terrain", t, "matId"], "Water alone must use hazard_reset semantics."));
       if (p.kind === "water" && !p.penalty) out.push(issue("V-HAZARD-PENALTY", [...base, "terrain", t], "Water must declare a reset penalty."));
     }
+    for (const [key, expected] of Object.entries(surfaceRoles)) if (hole.collision.surfaceRoles[key] !== expected) out.push(issue("V-COLLISION-ROLE", [...base, "collision", "surfaceRoles", key], "Surface collision role differs from canonical role."));
+    for (const key of Object.keys(hole.collision.surfaceRoles)) if (!(key in surfaceRoles)) out.push(issue("V-COLLISION-ROLE", [...base, "collision", "surfaceRoles", key], "Unknown surface collision role key."));
+    for (const [key, expected] of Object.entries(obstacleRoles)) if (hole.collision.obstacleRoles[key] !== expected) out.push(issue("V-COLLISION-ROLE", [...base, "collision", "obstacleRoles", key], "Obstacle collision role differs from canonical role."));
+    for (const key of Object.keys(hole.collision.obstacleRoles)) if (!(key in obstacleRoles)) out.push(issue("V-COLLISION-ROLE", [...base, "collision", "obstacleRoles", key], "Unknown obstacle collision role key."));
     for (let r = 0; r < hole.ribbons.length; r++) {
       const ribbon = hole.ribbons[r]!;
       if (ribbon.nodes.length > MINI_GOLF_LIMITS.maxRibbonNodes) out.push(issue("V-BUDGET-RIBBON-NODES", [...base, "ribbons", r], "Ribbon node budget exceeded."));
@@ -282,6 +290,43 @@ export function validateMiniGolfCourse(input: unknown): MiniGolfValidationIssue[
       if (!support || Math.abs(support.z - obstacle.center[2]) > MINI_GOLF_LIMITS.supportToleranceM) out.push(issue("V-OBSTACLE-SUPPORT", [...base, "obstacles", o], "Obstacle base must rest on a course surface.", support ? Math.abs(support.z - obstacle.center[2]) : undefined, MINI_GOLF_LIMITS.supportToleranceM));
       if (obstacle.kind === "windmill" && obstacle.sweepRadius <= 0) out.push(issue("V-OBSTACLE-SWEEP", [...base, "obstacles", o], "Windmill requires a positive full-rotation sweep radius."));
       if (obstacle.kind !== "windmill" && obstacle.sweepRadius > 0) out.push(issue("V-OBSTACLE-SWEEP", [...base, "obstacles", o], "Only windmills may declare a rotating sweep."));
+    }
+    for (let r = 0; r < hole.ribbons.length; r++) {
+      const ribbon = hole.ribbons[r]!;
+      const half = ribbon.width / 2;
+      for (let n = 0; n + 1 < ribbon.nodes.length; n++) {
+        const a = ribbon.nodes[n]!, b = ribbon.nodes[n + 1]!;
+        const len = distance(a, b);
+        const steps = Math.max(1, Math.ceil(len / 0.25));
+        for (let k = 0; k <= steps; k++) {
+          const t = k / steps, x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t;
+          const dx = b[0] - a[0], dy = b[1] - a[1], planar = Math.hypot(dx, dy);
+          if (planar <= 1e-9) continue;
+          const nx = -dy / planar, ny = dx / planar;
+          let hazardSamples = 0, run = 0, bestRun = 0;
+          const samples = 41;
+          for (let q = 0; q < samples; q++) {
+            const offset = -half + (2 * half * q) / (samples - 1);
+            const px = x + nx * offset, py = y + ny * offset;
+            const hazard = hole.terrain.some(p => (p.kind === "water" || p.kind === "sand") && px >= p.min[0] && px <= p.max[0] && py >= p.min[1] && py <= p.max[1]);
+            if (hazard) hazardSamples++;
+            const blocked = isBlocked(hole, px, py, MINI_GOLF_LIMITS.ballRadiusM);
+            if (!blocked) { run++; bestRun = Math.max(bestRun, run); } else run = 0;
+          }
+          if (hazardSamples / samples > MINI_GOLF_LIMITS.maxHazardFraction) out.push(issue("V-HAZARD-COVERAGE", [...base, "ribbons", r], "Hazards may cover no more than 60% of the ribbon width."));
+          const freeWidth = (bestRun / samples) * ribbon.width;
+          if (freeWidth < MINI_GOLF_LIMITS.minCorridorM) out.push(issue("V-COLLISION-CORRIDOR", [...base, "ribbons", r], "Collision footprints reduce the free ball corridor below 0.6 m.", freeWidth, MINI_GOLF_LIMITS.minCorridorM));
+          if (ribbon.type === "bridge") {
+            if (k === 0 || k === steps) {
+              const landing = ribbonSurface(hole, x, y, ribbon.id);
+              if (!landing || landing.role === "hazard_reset") out.push(issue("V-BRIDGE-ENDS", [...base, "ribbons", r], "Bridge ends must land on play surfaces."));
+            } else {
+              const below = ribbonSurface(hole, x, y, ribbon.id);
+              if (below && below.role !== "hazard_reset") out.push(issue("V-BRIDGE-SPAN", [...base, "ribbons", r], "Bridge may span only water or void."));
+            }
+          }
+        }
+      }
     }
     const route = routeConnected(hole, env.playArea);
     if (route.tooLarge) out.push(issue("V-GRID-TOO-LARGE", base, "Course route grid exceeds the deterministic cell cap."));
