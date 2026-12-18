@@ -23,6 +23,7 @@ import {
 } from "./service";
 import { DeterministicMathSolver } from "./service";
 import { CollarBuildSchema, COLLAR_SIZE_PRESETS, collarSpatialJob } from "./collar";
+import { MiniGolfCoursePlanSchema, validateMiniGolfCourse } from "../minigolf-generator/domain";
 
 function getRequestUserPhone(req: Request): string | null {
   return (req as AuthedRequest).user?.phone || null;
@@ -140,6 +141,22 @@ export function createSpatialGeneratorRouter(
     message: { error: "Too many poll requests" },
     standardHeaders: true,
     legacyHeaders: false,
+  });
+
+  router.post("/minigolf/validate", jobCreateLimiter, (req: Request, res: Response) => {
+    if (process.env.MINIGOLF_COURSE_VALIDATION_ENABLED !== "true") {
+      return res.status(404).json({ error: "MINIGOLF_VALIDATION_DISABLED" });
+    }
+    const parsed = MiniGolfCoursePlanSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: "INVALID_COURSE_PLAN", issues: parsed.error.issues });
+    }
+    const issues = validateMiniGolfCourse(parsed.data);
+    return res.status(issues.length === 0 ? 200 : 422).json({
+      valid: issues.length === 0,
+      schema: parsed.data.schema,
+      issues,
+    });
   });
 
   router.get("/collar/presets", (_req, res) => {
