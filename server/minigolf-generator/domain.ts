@@ -281,11 +281,11 @@ export function validateMiniGolfCourse(input: unknown): MiniGolfValidationIssue[
     if (!last || Math.abs(last[0] - hole.green.center[0]) > hole.green.size[0] / 2 || Math.abs(last[1] - hole.green.center[1]) > hole.green.size[1] / 2) out.push(issue("V-GREEN-END", [...base, "green"], "Last ribbon must end on the green."));
     if (distance(hole.tee.position, hole.cup.position) < 2) out.push(issue("V-TEE-CUP-DISTANCE", [...base, "cup"], "Tee and cup must be at least 2 m apart."));
     if (distance(hole.cup.position, hole.green.center) > Math.hypot(hole.green.size[0], hole.green.size[1]) / 2) out.push(issue("V-CUP-ON-GREEN", [...base, "cup"], "Cup must lie on the green."));
-    const roles = hole.collision.surfaceRoles, obstacleRoleMap = hole.collision.obstacleRoles;
-    for (const [k, val] of Object.entries(surfaceRoles)) if (roles[k] !== val) out.push(issue("V-COLLISION-ROLE", [...base, "collision", "surfaceRoles", k], "Surface collision role differs from canonical role."));
-    for (const [k, val] of Object.entries(obstacleRoles)) if (obstacleRoleMap[k] !== val) out.push(issue("V-COLLISION-ROLE", [...base, "collision", "obstacleRoles", k], "Obstacle collision role differs from canonical role."));
     for (let o = 0; o < hole.obstacles.length; o++) {
       const obstacle = hole.obstacles[o]!;
+      if (obstacle.shape === "circle" && obstacle.radius === undefined) out.push(issue("V-OBSTACLE-SHAPE", [...base, "obstacles", o], "Circle obstacle requires radius."));
+      if (obstacle.shape === "box" && obstacle.size === undefined) out.push(issue("V-OBSTACLE-SHAPE", [...base, "obstacles", o], "Box obstacle requires size."));
+      if (obstacle.shape === "box" && obstacle.size && (obstacle.size[0] <= 0 || obstacle.size[1] <= 0)) out.push(issue("V-OBSTACLE-SHAPE", [...base, "obstacles", o], "Box dimensions must be positive."));
       const support = ribbonSurface(hole, obstacle.center[0], obstacle.center[1]);
       if (!support || Math.abs(support.z - obstacle.center[2]) > MINI_GOLF_LIMITS.supportToleranceM) out.push(issue("V-OBSTACLE-SUPPORT", [...base, "obstacles", o], "Obstacle base must rest on a course surface.", support ? Math.abs(support.z - obstacle.center[2]) : undefined, MINI_GOLF_LIMITS.supportToleranceM));
       if (obstacle.kind === "windmill" && obstacle.sweepRadius <= 0) out.push(issue("V-OBSTACLE-SWEEP", [...base, "obstacles", o], "Windmill requires a positive full-rotation sweep radius."));
@@ -317,7 +317,9 @@ export function validateMiniGolfCourse(input: unknown): MiniGolfValidationIssue[
           const freeWidth = (bestRun / samples) * ribbon.width;
           if (freeWidth < MINI_GOLF_LIMITS.minCorridorM) out.push(issue("V-COLLISION-CORRIDOR", [...base, "ribbons", r], "Collision footprints reduce the free ball corridor below 0.6 m.", freeWidth, MINI_GOLF_LIMITS.minCorridorM));
           if (ribbon.type === "bridge") {
-            if (k === 0 || k === steps) {
+            const atGlobalStart = n === 0 && k === 0;
+            const atGlobalEnd = n === ribbon.nodes.length - 2 && k === steps;
+            if (atGlobalStart || atGlobalEnd) {
               const landing = ribbonSurface(hole, x, y, ribbon.id);
               if (!landing || landing.role === "hazard_reset") out.push(issue("V-BRIDGE-ENDS", [...base, "ribbons", r], "Bridge ends must land on play surfaces."));
             } else {
