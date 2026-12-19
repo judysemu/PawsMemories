@@ -1,3 +1,4 @@
+import {readSheet,honeySheet,sheetDesign} from './blueprint.js';
 import {closeLoop,buildPreview} from './course.js';
 import {meshInstruction,validateMesh,sculpt} from './mesh.js';
 import willow from './willow.js';
@@ -14,7 +15,8 @@ export function mountStudio(root,T,Exporter,openCourse,generate=null){
  #go,#copy{background:#f5c46b;color:#172b24}summary{cursor:pointer;padding:10px 0}
  output{display:block;color:#ffd689;margin:10px 0;overflow-wrap:anywhere}small{color:#bad4c9}
  select{padding:10px;border-radius:8px;background:#25473a;color:white;font-size:14px;border:1px solid #648b70}
- #image{height:auto;width:min(100%,430px);cursor:crosshair;margin:8px auto}#image[hidden]{display:none}
+ #image{height:auto;width:min(100%,430px);cursor:crosshair;margin:8px auto}#image[hidden],#panels[hidden],button[hidden]{display:none}
+ #panels{display:grid;grid-template-columns:2fr 1fr;gap:10px;padding:8px 0}figure{margin:0}figure:first-child{grid-row:span 2}figcaption{font-size:13px;color:#ffda8e}#panels canvas{height:auto;cursor:default;max-height:340px;object-fit:contain}
  nav{margin:7px 0}#photo{background:#e0efda;color:#214335}
  </style><section><header><h2>Willow workshop</h2><small>PAWSOME3D / MINI GOLF</small></header>
  <p>One continuous route from tee to cup. Drag to rotate.</p>
@@ -22,11 +24,13 @@ export function mountStudio(root,T,Exporter,openCourse,generate=null){
  <select id="direction" aria-label="Reference view"><option value="Sheet">Six views</option><option>Overview</option><option>Top</option><option>Front</option><option>Right</option><option>Back</option><option>Left</option></select><button id="photo">Reference PNG</button></nav>
  <canvas aria-label="3D course preview"></canvas><output></output>
  <nav><button id="go">Build in Millbrook</button><button id="glb">Course GLB</button><button id="piece">Piece GLB</button><button id="save">Save JSON</button></nav>
- <details><summary>Match colors from a reference photo</summary>
- <p>Choose a material and tap the photo to sample it. The image stays on this device. Attach it separately in MiniMax Code for shape guidance.</p>
- <nav><label>Choose photo<input id="source" type="file" accept="image/jpeg,image/png,image/webp" hidden></label>
+ <details><summary>Read a course blueprint or match photo colors</summary>
+ <p>Use a full, upright Honey Bee technical sheet. For similar layouts, check the three crops before using the main view. Tap a photo to sample colors. Images stay local.</p>
+ <nav><label>Choose blueprint or photo<input id="source" type="file" accept="image/jpeg,image/png,image/webp" hidden></label>
  <select id="material"><option value="tower|body">Tower</option><option value="roof|cap">Roof</option><option value="door|timber">Wood</option></select></nav>
- <canvas id="image" hidden></canvas></details>
+ <canvas id="image" hidden></canvas>
+ <button id="split" hidden>Split 4:3 sheet</button><p id="report" role="status"></p><div id="panels" hidden></div>
+ <button hidden id="primary">Save main view PNG</button> <button hidden id="use">Preview Honey Bee template</button> <button id="clearSheet" hidden>Clear reference</button></details>
  <textarea rows="2" maxlength="480" aria-label="Landmark brief">A tapered stone lighthouse mill with a cedar roof and separate lattice spokes, a bridge over water and a continuous loop through woodland.</textarea>
  <nav><button id="copy">Copy M4 prompt</button><label>Load JSON<input type="file" accept=".json" hidden></label><button id="reset">Willow sample</button></nav>
  <p>Paste the prompt into MiniMax Code and bring its JSON back here. Preview, edits and exports run locally.</p>
@@ -87,14 +91,39 @@ export function mountStudio(root,T,Exporter,openCourse,generate=null){
  }
  $('#photo').onclick=reference;
  const photo=$('#source'),image=$('#image');
+ let sourceImage=null,sheet=null;
+ function clearSheet(){
+  if(brief.value===honeySheet.brief)brief.value=brief.defaultValue;
+  sourceImage=null;sheet=null;photo.value='';image.hidden=true;
+  for(const id of ['split','panels','use','primary','clearSheet'])$('#'+id).hidden=true;
+  $('#panels').replaceChildren();$('#report').textContent='';
+ }
+ $('#clearSheet').onclick=clearSheet;
+ function split(force){
+  sheet=readSheet(sourceImage,force);
+  if(!sheet){$('#split').hidden=false;out.textContent='Photo mode · Tap a color or split a technical sheet.';return}
+  $('#split').hidden=true;$('#panels').hidden=false;$('#primary').hidden=false;
+  const known=sheet.score>=.89;
+  $('#use').hidden=!known;
+  $('#report').textContent=known?'Honey Bee Hazard · Hole 5. One tee, one mill, one flag. The drop is a transfer. Preview uses a simplified loop without the underground tunnel.':'Technical sheet · Verify all three crops. Only the main view goes into the model.';
+  for(const [key,label] of [['primary','Main · one model'],['plan','Plan · placement only'],['detail',known?'Detail A · same windmill':'Detail A · existing object']]){
+   const f=document.createElement('figure'),cap=document.createElement('figcaption');cap.textContent=label;
+   f.append(sheet.panels[key],cap);$('#panels').append(f)
+  }
+  if(known)brief.value=honeySheet.brief;
+  out.textContent='Sheet separated · 1 model input · 2 supporting views';
+ }
+ $('#split').onclick=()=>split(true);
+ $('#use').onclick=()=>load(sheetDesign(willow));
+ $('#primary').onclick=()=>sheet.panels.primary.toBlob(b=>{if(b)save(b,'primary.png')});
  photo.onchange=async()=>{
-  const f=photo.files[0];if(!f)return;
+  const f=photo.files[0];if(!f)return;clearSheet();
   if(f.size>15000000||!/^image\/(png|jpeg|webp)$/.test(f.type)){out.textContent='Choose a PNG, JPEG or WebP under 15 MB.';return}
   const url=URL.createObjectURL(f);
-  try{const img=new Image();img.src=url;await img.decode();
+  try{const img=new Image();img.src=url;await img.decode();if(img.naturalWidth*img.naturalHeight>40000000)throw Error();
    image.width=640;image.height=Math.max(1,Math.min(960,Math.round(640*img.height/img.width)));
    image.getContext('2d').drawImage(img,0,0,image.width,image.height);image.hidden=false;
-   out.textContent='Choose a material, then tap its color in your reference.'
+   sourceImage=img;$('#clearSheet').hidden=false;split(false)
   }catch{out.textContent='Image could not be read.'}finally{URL.revokeObjectURL(url)}
  };
  image.onclick=e=>{
@@ -116,10 +145,10 @@ export function mountStudio(root,T,Exporter,openCourse,generate=null){
   if(id==='piece'){target.position.set(0,0,0);target.rotation.set(0,0,0)}
   const file=await new Exporter().parseAsync(target,{binary:true});save(new Blob([file],{type:'model/gltf-binary'}),id==='piece'?'piece.glb':'glb');out.textContent='Exported '+Math.ceil(file.byteLength/1024)+' KB'}catch(e){out.textContent=e.message}};
  $('#go').onclick=()=>openCourse(design);
- $('#apply').onclick=()=>apply(data.value);$('#reset').onclick=()=>load(willow);
+ $('#apply').onclick=()=>apply(data.value);$('#reset').onclick=()=>{clearSheet();brief.value=brief.defaultValue;load(willow)};
  $('input[accept=".json"]').onchange=async e=>{const file=e.target.files[0];if(file&&file.size<=24000)apply(await file.text());else out.textContent='Select JSON under 24 KB';e.target.value=''};
  $('#copy').onclick=async()=>{
-  const text=meshInstruction+'\nBrief: '+brief.value+(!image.hidden?' Use attached photo for materials and silhouette. Keep the course constraints.':'');
+  const text=meshInstruction+(sheet?' Only reconstruct the main isometric. A plan is placement guidance. A detail, inset or cutaway is the SAME object. Never copy legends, callouts, dimensions or title blocks.':'')+'\nBrief: '+brief.value+(!image.hidden?' Use attached photo for materials and silhouette. Keep the course constraints.':'');
   try{await navigator.clipboard.writeText(text);out.textContent='Prompt copied. Run it in MiniMax Code.'}
   catch{const tmp=document.createElement('textarea');tmp.value=text;$('section').append(tmp);tmp.select();out.textContent='Copy the selected prompt.'}
  };
@@ -128,7 +157,7 @@ export function mountStudio(root,T,Exporter,openCourse,generate=null){
   b.onclick=async()=>{
    if(!confirm('Send the brief to MiniMax for one potentially billable API request? Desktop credits are separate.'))return;
    b.disabled=true;out.textContent='Requesting one design…';
-   try{const result=await generate(brief.value);if(alive){load(result.design);if(result.cached)out.textContent+=' · cached'}}
+   try{const result=await generate(brief.value);if(alive){load(sheet?.score>=.89&&brief.value===honeySheet.brief?{...result.design,name:honeySheet.name,layout:honeySheet.layout}:result.design);if(result.cached)out.textContent+=' · cached'}}
    catch(e){out.textContent=e.message}finally{b.disabled=false}
   }
  }

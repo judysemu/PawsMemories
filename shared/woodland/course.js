@@ -111,6 +111,12 @@ export function makeCourseKit(T,parent){
    box(pane,'Mullion',oak,0,0,.75,.025,.31,.024)
   }
   cyl(tower,'Gallery',oak,0,2.25,0,.72,.72,.12);
+  if(colors.hive){
+   for(let i=0;i<8;i++){
+    const r=.66*Math.sqrt(1-(i/8)**2);
+    cyl(tower,'Skep coil '+(i+1),i%2?roof:0xf0bc58,0,2.36+i*.125,0,r-.038,r+.018,.138)
+   }
+  }else{
   cyl(tower,'Lantern',0xffc557,0,2.55,0,.42,.42,.53);
   for(let i=0;i<12;i++){
    const a=i*Math.PI/6;
@@ -118,6 +124,7 @@ export function makeCourseKit(T,parent){
   }
   cyl(tower,'Conical roof',roof,0,3.06,0,.045,.69,.58);
   cyl(tower,'Roof cap',0xe6ac44,0,3.38,0,.048,.09,.14);
+  }
   const axle=cyl(tower,'Axle',oak,0,1.87,.76,.115,.115,.84);axle.rotation.x=Math.PI/2;
   const rotor=group('Rotor',0,1.87,1.12,tower);rotor.userData={axis:'Z',radiansPerSecond:.65};
   for(let i=0;i<4;i++){
@@ -142,7 +149,7 @@ export function mountLandmark(T,tile,design,sculpt){
  const mill=!design||/mill\b|lighthouse/i.test(design.name)||design.parts.some(p=>/mill\b|sail|spoke|blade|rotor/i.test(p.name));
  if(mill){
   const shade=r=>design?.parts.find(p=>r.test(p.name))?.color;
-  return kit.lighthouse({stone:shade(/tower|body/i),roof:shade(/roof|cap/i),oak:shade(/door|timber/i)})
+  return kit.lighthouse({hive:/beehive|honey bee|skep/i.test(design?.name||''),stone:shade(/tower|body/i),roof:shade(/roof|cap/i),oak:shade(/door|timber/i)})
  }
  const obj=sculpt(T,design);obj.position.y=1.125;tile.add(obj);
  for(const child of obj.children)child.material.userData.disposable=true;

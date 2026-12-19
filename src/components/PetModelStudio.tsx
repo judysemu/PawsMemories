@@ -1,3 +1,4 @@
+import {readSheet} from '../../shared/woodland/blueprint.js';
 import { ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   authedFetch,
@@ -284,6 +285,7 @@ export default function PetModelStudio() {
   const [collarColor, setCollarColor] = useState("#2563eb");
   const [collarJob, setCollarJob] = useState<{ jobUuid?: string; state?: string } | null>(null);
   const [collarReadiness, setCollarReadiness] = useState<CollarReadiness | null>(null);
+  const [sheetOriginal,setSheetOriginal]=useState('');
   const [references, setReferences] = useState<Record<string, string>>({});
   const [referenceSessionUuid, setReferenceSessionUuid] = useState<string | null>(null);
 
@@ -423,7 +425,7 @@ export default function PetModelStudio() {
   }, []);
 
   const selectedStyle = includeTexture && product?.textureGeneration.styleDirectionAvailable
-    ? styleDirection.trim() || STYLE_PRESETS.find((preset) => preset.id === stylePreset)?.text || ""
+    ? sheetOriginal ? "Miniature golf. Preserve the single course, materials and landmarks as shown. Omit lettering and diagrams." : styleDirection.trim() || STYLE_PRESETS.find((preset) => preset.id === stylePreset)?.text || ""
     : "";
 
   const total = useMemo(() => {
@@ -591,7 +593,14 @@ export default function PetModelStudio() {
         canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
         canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
         canvas.getContext("2d")?.drawImage(image, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL("image/jpeg", 0.9));
+        if(image.naturalWidth*image.naturalHeight>40000000){reject(new Error("Please resize the image to 40 megapixels or less."));return}
+        const sheet=readSheet(image);
+        const original=canvas.toDataURL("image/jpeg",0.9);
+        setSheetOriginal(sheet ? original : "");
+        if(sheet){
+          setIncludeRig(false);
+          resolve(sheet.panels.primary.toDataURL("image/jpeg",0.94));
+        }else resolve(original);
       };
       image.src = String(reader.result || "");
     };
@@ -610,6 +619,7 @@ export default function PetModelStudio() {
   };
 
   const removeReference = (key: string) => {
+    if(key==="frontUrl")setSheetOriginal("");
     setReferences((current) => {
       const next = { ...current };
       delete next[key];
@@ -842,8 +852,13 @@ export default function PetModelStudio() {
             <h2 className="text-xs font-black uppercase tracking-[0.16em] text-on-surface-variant">Your pet</h2>
             <label className="mt-3 flex min-h-24 cursor-pointer items-center justify-center rounded-2xl border-2 border-dashed border-primary/35 bg-primary/5 p-3 text-center">
               <input className="sr-only" type="file" accept="image/png,image/jpeg,image/webp" onChange={loadReferenceFiles} disabled={Boolean(view)} />
-              <span className="text-xs"><strong className="block text-sm">Choose one pet photo</strong>One clear full-body front or near-front photo</span>
+              <span className="text-xs"><strong className="block text-sm">Choose a pet photo or Honey Bee blueprint</strong>Full photo or upright 4:3 technical sheet</span>
             </label>
+            {sheetOriginal && !view && <div className="mt-2 text-sm">
+              Technical sheet detected. Only the main view will be sent. Detail A is a close-up of the same object.
+              <img className="w-full object-contain" src={references.frontUrl} alt="Isolated course reference"/>
+              <button type="button" disabled={busy} className="underline" onClick={()=>{setReferences({frontUrl:sheetOriginal});setSheetOriginal("")}}>Use original instead</button>
+            </div>}
             <div className="mt-2 grid grid-cols-1 gap-1.5">
               {UPLOAD_FIELDS.map(([key, label]) => (
                 <div key={key} className="relative aspect-square overflow-hidden rounded-lg border border-outline-variant/30 bg-surface-container">

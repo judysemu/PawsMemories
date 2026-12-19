@@ -55,3 +55,27 @@ test('Single playable loop, open cup and detachable windmill spokes',()=>{
  for(const bad of ['TTWG','TWGG','W'])assert.throws(()=>closeLoop(bad));
  for(const name of ['Second tee','Flagstick','Cup','flag'])assert.throws(()=>validateMesh({...willow,parts:[{...willow.parts[0],name}]}),/course supplies/);
 });
+
+import {sheetDesign,honeySheet,sheetBoxes,sheetScore} from '../shared/woodland/blueprint.js';
+test('Honey Bee plan and detail resolve to one mill and a single target',()=>{
+ const d=validateMesh(sheetDesign(willow));
+ assert(plotLoop(d.layout).closed);
+ const {course}=buildPreview(T,d,sculpt);
+ const nodes=[];course.traverse(node=>nodes.push(node.name));
+ for(const name of ['Rotor','Axle','Tee box','Cup','Flagstick','Flag'])assert.equal(nodes.filter(n=>n===name).length,1);
+ assert.equal(nodes.filter(n=>n.startsWith('Spoke ')).length,honeySheet.detail.spokes);
+ assert.equal(nodes.filter(n=>n.startsWith('Skep coil')).length,8);
+ const [x,,w]=sheetBoxes.primary;
+ assert(x+w<sheetBoxes.detail[0] && x+w<honeySheet.plan.mill[0]);
+ assert.equal(sheetScore(new Uint8Array(192*144*4),760,570),0)
+});
+
+import {hasSheetFrame} from '../shared/woodland/blueprint.js';
+test('A different course sheet requires both title rules and a detail circle',()=>{
+ const pixels=new Uint8ClampedArray(760*570*4).fill(255);
+ const mark=(x,y)=>{pixels[4*(Math.round(y)*760+Math.round(x))]=0};
+ for(const y of [24,61,510,545])for(let x=24;x<730;x++)mark(x,y);
+ assert.equal(hasSheetFrame(pixels),false);
+ for(let n=0;n<720;n++)mark(617+84*Math.cos(n*Math.PI/360),388+84*Math.sin(n*Math.PI/360));
+ assert.equal(hasSheetFrame(pixels),true);
+});
