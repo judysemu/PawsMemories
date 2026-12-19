@@ -344,10 +344,10 @@ export function validateMiniGolfCourse(input: unknown): MiniGolfValidationIssue[
 
 export const MINIGOLF_COURSE_PLANNER_SYSTEM_PROMPT = [
   "Generate a Pawsome3D mini-golf course plan as strict JSON matching pawsome3d.minigolf.course/1.",
-  "Create exactly one hole with a single tee box, a continuous loop returning to a separate green beside the tee, and one cup. The renderer supplies one flagstick and one flag. Windmills use separate lattice spokes mounted on a lighthouse tower.",
+  "Create exactly one hole with a single tee box, a blocked direct shot, a wide longer route and a narrow shorter bridge route joining at a distant green, perimeter walls only, and one cup. The renderer supplies one flagstick and one flag. Windmills use separate lattice spokes mounted on a lighthouse tower.",
   "Use meters and axes X right, Y forward, Z up. Describe tee, cup, ordered fairway terrain ribbons, green, hazards, collision roles, and obstacles.",
   "Keep each hole playable: at most 10 ribbons, 12 nodes per ribbon, 8 terrain patches, 8x8 terrain grid, 40 prop primitives, minimum path width 0.6 m, ramp slope at most 20 degrees.",
-  "Do not place barriers across the entire route. Rotating obstacle collision must reserve its complete sweep radius. Water is hazard_reset; sand is play_slow_trap.",
+  "Leave both routes open around the central rock barrier. Rotating obstacle collision must reserve its complete sweep radius. Water is hazard_reset; sand is play_slow_trap.",
   "Return only JSON. Unknown fields, non-allowlisted values, disconnected routes, and undeclared materials are invalid.",
   "User brief: {{user_brief}}",
 ].join("\n");

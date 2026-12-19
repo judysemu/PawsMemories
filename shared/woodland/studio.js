@@ -1,5 +1,6 @@
 import {readSheet,honeySheet,sheetDesign} from './blueprint.js';
-import {closeLoop,buildPreview} from './course.js';
+import {TestBall} from './shot.js';
+import {kitCourse,buildPreview} from './course.js';
 import {meshInstruction,validateMesh,sculpt} from './mesh.js';
 import willow from './willow.js';
 
@@ -19,11 +20,13 @@ export function mountStudio(root,T,Exporter,openCourse,generate=null){
  #panels{display:grid;grid-template-columns:2fr 1fr;gap:10px;padding:8px 0}figure{margin:0}figure:first-child{grid-row:span 2}figcaption{font-size:13px;color:#ffda8e}#panels canvas{height:auto;cursor:default;max-height:340px;object-fit:contain}
  nav{margin:7px 0}#photo{background:#e0efda;color:#214335}
  </style><section><header><h2>Willow workshop</h2><small>PAWSOME3D / MINI GOLF</small></header>
- <p>One continuous route from tee to cup. Drag to rotate.</p>
+ <p>Take the wide fairway or risk the narrow bridge. Drag to rotate.</p>
  <nav><select id="view" aria-label="Preview"><option value="all">Whole course</option><option value="W">Landmark</option><option value="G">Cup and flag</option></select>
  <select id="direction" aria-label="Reference view"><option value="Sheet">Six views</option><option>Overview</option><option>Top</option><option>Front</option><option>Right</option><option>Back</option><option>Left</option></select><button id="photo">Reference PNG</button></nav>
  <canvas aria-label="3D course preview"></canvas><output></output>
- <nav><button id="go">Build in Millbrook</button><button id="glb">Course GLB</button><button id="piece">Piece GLB</button><button id="save">Save JSON</button></nav>
+ <nav><button id="longShot">Test wide route</button><button id="shortShot">Test shortcut</button><button id="straight">Test direct shot</button></nav>
+ <p>Tests use the standalone map. Millbrook uses its original layout. Export Course GLB for the split fairways.</p>
+ <nav><button id="go">Open legacy Millbrook layout</button><button id="glb">Course GLB</button><button id="piece">Piece GLB</button><button id="save">Save JSON</button></nav>
  <details><summary>Read a course blueprint or match photo colors</summary>
  <p>Use a full, upright Honey Bee technical sheet. For similar layouts, check the three crops before using the main view. Tap a photo to sample colors. Images stay local.</p>
  <nav><label>Choose blueprint or photo<input id="source" type="file" accept="image/jpeg,image/png,image/webp" hidden></label>
@@ -31,7 +34,7 @@ export function mountStudio(root,T,Exporter,openCourse,generate=null){
  <canvas id="image" hidden></canvas>
  <button id="split" hidden>Split 4:3 sheet</button><p id="report" role="status"></p><div id="panels" hidden></div>
  <button hidden id="primary">Save main view PNG</button> <button hidden id="use">Preview Honey Bee template</button> <button id="clearSheet" hidden>Clear reference</button></details>
- <textarea rows="2" maxlength="480" aria-label="Landmark brief">A tapered stone lighthouse mill with a cedar roof and separate lattice spokes, a bridge over water and a continuous loop through woodland.</textarea>
+ <textarea rows="2" maxlength="480" aria-label="Landmark brief">A tapered stone lighthouse mill with a cedar roof and separate lattice spokes, a bridge over water and two routes through woodland.</textarea>
  <nav><button id="copy">Copy M4 prompt</button><label>Load JSON<input type="file" accept=".json" hidden></label><button id="reset">Willow sample</button></nav>
  <p>Paste the prompt into MiniMax Code and bring its JSON back here. Preview, edits and exports run locally.</p>
  <details><summary>Paste or edit mesh data</summary><textarea rows="6" maxlength="24000" aria-label="Mesh JSON"></textarea><button id="apply">Validate and preview</button></details>
@@ -62,18 +65,51 @@ export function mountStudio(root,T,Exporter,openCourse,generate=null){
   if(cv.width!==Math.floor(w*renderer.getPixelRatio())||cv.height!==Math.floor(h*renderer.getPixelRatio()))renderer.setSize(w,h,false);
   frame(yaw,pitch,w,h,$('#view').value);renderer.render(scene,cam)
  }
- function dispose(){if(group){scene.remove(group);group.traverse(o=>{o.geometry?.dispose();o.material?.map?.dispose();o.material?.dispose()})}}
+ let animation=0;
+ const marble=new T.Mesh(new T.SphereGeometry(.16,20,16),new T.MeshStandardMaterial({color:0xffffff}));
+ scene.add(marble);marble.visible=false;
+ function stopShot(){cancelAnimationFrame(animation);marble.visible=false}
+ function demo(index){
+  stopShot();$('#view').value='all';$('#view').onchange();
+  const c=kitCourse(design.layout),ball=new TestBall(c);
+  const route=index===2?[[0,c.length]]:c.routes[index];
+  const frames=[];
+  for(const [x,z] of route){
+   let best=Infinity,chosen;
+   const angle=Math.atan2(x-ball.x,z-ball.z);
+   for(let n=1;n<=100;n++){
+    const trial=Object.assign(new TestBall(c),ball);
+    trial.Shoot(angle,n/100);
+    for(let i=0;i<1650&&trial.state!==4&&trial.state!==0;i++)trial.Tick(1/120);
+    const error=Math.hypot(trial.x-x,trial.z-z);
+    if(error<best){best=error;chosen=n/100}
+   }
+   ball.Shoot(angle,index===2?.8:chosen);
+   for(let i=0;i<1650&&ball.state!==4&&ball.state!==0;i++){
+    ball.Tick(1/120);frames.push([ball.x,.17-ball.fall,-ball.z])
+   }
+  }
+  const start=performance.now();marble.visible=true;out.textContent='Simulating shot…';
+  function step(now){
+   const i=Math.max(0,Math.floor((now-start)*.48));
+   if(i<frames.length){marble.position.set(...frames[i]);draw();animation=requestAnimationFrame(step)}
+   else{marble.visible=false;draw();out.textContent=index===2?(ball.z<c.m?'Direct shot blocked':'Check barrier'):(ball.state===4?'Holed in '+ball.strokes+' · '+ball.penalties+' penalties':'Route needs review')}
+  }
+  animation=requestAnimationFrame(step)
+ }
+ ;['longShot','shortShot','straight'].forEach((id,i)=>$('#'+id).onclick=()=>demo(i));
+ function dispose(){stopShot();if(group){scene.remove(group);group.traverse(o=>{o.geometry?.dispose();o.material?.map?.dispose();o.material?.dispose()})}}
  function load(d){
   validateMesh(d);
-  const adjusted={...d,layout:closeLoop(d.layout)};
+  const adjusted=d;
   const built=buildPreview(T,adjusted,sculpt);
   dispose();design=adjusted;group=built.course;piece=built.piece;rotor=built.rotor;tiles=built.tiles;scene.add(group);
   data.value=JSON.stringify(design);
-  out.textContent=design.name+' · '+tiles.length+' sections · Closed loop · 1 tee · 1 cup · 1 flag';
+  out.textContent=design.name+' · '+tiles.length+' sections · Two routes · 1 tee · 1 cup · 1 flag';
   $('#view').onchange=()=>{const v=$('#view').value;yaw=v==='W'?.34+piece.rotation.y:v==='G'?-.52:.35;pitch=v==='all'?.92:v==='W'?.31:.59;draw()};
   $('#view').onchange()
  }
- function reference(){
+ function reference(){stopShot();
   const choice=$('#direction').value;
   const views={Top:[0,Math.PI/2-.001],Front:[0,.43],Right:[Math.PI/2,.43],Back:[Math.PI,.43],Left:[-Math.PI/2,.43],Overview:[.52,.91]};
   const keys=choice==='Sheet'?Object.keys(views):[choice],tile=keys.length===1?1536:1024;
@@ -105,7 +141,7 @@ export function mountStudio(root,T,Exporter,openCourse,generate=null){
   $('#split').hidden=true;$('#panels').hidden=false;$('#primary').hidden=false;
   const known=sheet.score>=.89;
   $('#use').hidden=!known;
-  $('#report').textContent=known?'Honey Bee Hazard · Hole 5. One tee, one mill, one flag. The drop is a transfer. Preview uses a simplified loop without the underground tunnel.':'Technical sheet · Verify all three crops. Only the main view goes into the model.';
+  $('#report').textContent=known?'Honey Bee Hazard · Hole 5. One tee, one mill, one flag. The drop is a transfer. Preview uses a split fairway without the underground tunnel.':'Technical sheet · Verify all three crops. Only the main view goes into the model.';
   for(const [key,label] of [['primary','Main · one model'],['plan','Plan · placement only'],['detail',known?'Detail A · same windmill':'Detail A · existing object']]){
    const f=document.createElement('figure'),cap=document.createElement('figcaption');cap.textContent=label;
    f.append(sheet.panels[key],cap);$('#panels').append(f)
@@ -165,5 +201,5 @@ export function mountStudio(root,T,Exporter,openCourse,generate=null){
  cv.onpointermove=e=>{if(drag){yaw=drag[2]-(e.clientX-drag[0])*.012;pitch=Math.max(.04,Math.min(1.38,drag[3]+(e.clientY-drag[1])*.009));draw()}};
  cv.onpointerup=cv.onpointercancel=()=>drag=null;
  load(willow);const ro=new ResizeObserver(draw);ro.observe(cv);
- return ()=>{alive=false;ro.disconnect();dispose();renderer.dispose();ui.replaceChildren()}
+ return ()=>{alive=false;ro.disconnect();dispose();marble.geometry.dispose();marble.material.dispose();renderer.dispose();ui.replaceChildren()}
 }

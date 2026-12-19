@@ -39,7 +39,7 @@ test('no retry or fallback on malformed output',async()=>{
 });
 
 import {buildPreview,closeLoop,plotLoop} from '../shared/woodland/course.js';
-test('Single playable loop, open cup and detachable windmill spokes',()=>{
+test('Legacy layout input, open cup and detachable windmill spokes',()=>{
  for(const layout of ['TWG','TOWBRSG',willow.layout]){
   const loop=closeLoop(layout);
   assert(plotLoop(loop).closed);
@@ -78,4 +78,30 @@ test('A different course sheet requires both title rules and a detail circle',()
  assert.equal(hasSheetFrame(pixels),false);
  for(let n=0;n<720;n++)mark(617+84*Math.cos(n*Math.PI/360),388+84*Math.sin(n*Math.PI/360));
  assert.equal(hasSheetFrame(pixels),true);
+});
+
+import {kitCourse,kitSurface} from '../shared/woodland/course.js';
+import {TestBall} from '../shared/woodland/shot.js';
+test('Standalone split fairways block a straight shot and allow both approaches',()=>{
+ for(const layout of [willow.layout,honeySheet.layout,'TWG','TBRRWHDRRG']){
+  const c=kitCourse(layout);
+  const length=r=>r.reduce((sum,[x,z],i)=>sum+Math.hypot(x-(r[i-1]?.[0]||0),z-(r[i-1]?.[1]||0)),0);
+  assert(length(c.routes[0])>length(c.routes[1]));
+  assert.equal(kitSurface(c,c.gate+.9*c.sign,c.m,true),4);
+  const shoot=(ball,a,p)=>{
+   const trial=Object.assign(new TestBall(c),ball);trial.Shoot(a,p);
+   for(let i=0;i<1650&&trial.state!==4&&trial.state!==0;i++)trial.Tick(1/120);
+   return trial
+  };
+  for(let n=1;n<=100;n++)assert(shoot(new TestBall(c),0,n/100).z<c.m);
+  for(const route of c.routes){
+   let b=new TestBall(c);
+   for(const [x,z] of route){
+    const a=Math.atan2(x-b.x,z-b.z);
+    const dist=t=>Math.hypot(t.x-x,t.z-z);
+    b=Array.from({length:100},(_,i)=>shoot(b,a,(i+1)/100)).sort((p,q)=>dist(p)-dist(q))[0]
+   }
+   assert.equal(b.state,4);assert.equal(b.penalties,0)
+  }
+ }
 });
