@@ -8,4 +8,6 @@ export async function initializeLegacyUsersTable(pool) {
       credits INT NOT NULL DEFAULT 0
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
   `);
+  // The legacy bootstrap supplies this foreign key target before migration 59.
+  await pool.query("CREATE TABLE IF NOT EXISTS pets (id INT PRIMARY KEY) ENGINE=InnoDB");
 }
