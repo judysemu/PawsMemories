@@ -2,6 +2,9 @@
 
 interface ImportMetaEnv {
   readonly VITE_GOOGLE_MAPS_API_KEY_BROWSER: string;
+  readonly VITE_SHOPIFY_PET_MEMORIAL_PRODUCT_URL?: string;
+  readonly VITE_SHOPIFY_PET_MEMORIAL_DIGITAL_VARIANT_ID?: string;
+  readonly VITE_SHOPIFY_PET_MEMORIAL_HEIRLOOM_VARIANT_ID?: string;
 }
 
 interface ImportMeta {

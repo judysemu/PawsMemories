@@ -63,6 +63,7 @@ import DenverPage from "./components/landing/DenverPage";
 import PhiladelphiaPage from "./components/landing/PhiladelphiaPage";
 import GuidesHubPage from "./components/landing/GuidesHubPage";
 import ProductPage from "./components/ProductPage";
+import PetMemorialPage from "./components/landing/PetMemorialPage";
 
 const EMPTY_PROFILE: UserProfile = { fullName: "", email: "", credits: 0, treats: 0, isAdmin: false, city: "", ageVerified: false, acceptedTermsVersion: null, currentTermsVersion: undefined, requiresTermsAcceptance: false };
 
@@ -650,6 +651,10 @@ export default function App() {
     return <WarehouseMode isDarkMode={isDarkMode} />;
   }
 
+  // This purchase funnel is a standalone public page: keep it fast, focused,
+  // and available without waiting for a signed-in workspace session.
+  if (currentScreen === Screen.LANDING_MEMORIALS) return <PetMemorialPage />;
+
   if (!authChecked) {
     return (
       <div className={`min-h-screen bg-surface flex items-center justify-center ${isDarkMode ? "dark" : ""}`}>
@@ -861,7 +866,7 @@ export default function App() {
       </a>
       <main id="main-content" tabIndex={-1} className={`flex min-w-0 flex-grow flex-col items-center justify-center pt-16 pb-24 md:pb-0 ${isAuthed ? 'relative w-full md:ml-56 md:w-[calc(100%-14rem)]' : 'w-full'}`}>
         {/* Render public screens regardless of auth state */}
-        {[Screen.DASHBOARD, Screen.LANDING_MODELS, Screen.LANDING_MEMORIALS, Screen.HOW_IT_WORKS, Screen.PRICING].includes(currentScreen) && (
+        {[Screen.DASHBOARD, Screen.LANDING_MODELS, Screen.HOW_IT_WORKS, Screen.PRICING].includes(currentScreen) && (
           <HomePage
             userProfile={userProfile}
             onOpenCreate={() => !isAuthed ? setCurrentScreen(Screen.SIGN_UP) : setCurrentScreen(Screen.CREATE)}

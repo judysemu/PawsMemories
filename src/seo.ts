@@ -48,8 +48,8 @@ const PUBLIC_METADATA: Partial<Record<Screen, { title: string; desc: string }>> 
     desc: "Create a personalized 3D pet model from photos and prepare it for printing as a meaningful keepsake."
   },
   [Screen.LANDING_MEMORIALS]: {
-    title: `Pet Memorial Models and Keepsakes | ${BRAND}`,
-    desc: "Honor a beloved companion with a personalized memorial model designed for physical printing."
+    title: `Digital Pet Memorials & 3D Printed Keepsakes | ${BRAND}`,
+    desc: "Create an interactive 3D pet memorial from your photos, with an animated remembrance reel and an optional custom 3D printed figurine."
   },
   [Screen.PAWPRINTS]: {
     title: `Personalized Digital PawPrints Pet Art | ${BRAND}`,
@@ -143,6 +143,7 @@ export function syncSeoMetadata(screen: Screen, isAuthenticated: boolean) {
     ? publicMeta.desc
     : "Private Pawsome3D studio workspace.";
   const canonical = `${window.location.origin}${window.location.pathname}`;
+  const socialImage = screen === Screen.LANDING_MEMORIALS ? "/featured-models/boston-terrier.webp" : "/MAIN4.jpg";
   const robots = isPublicPage
     ? "index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1"
     : "noindex,nofollow,noarchive";
@@ -157,7 +158,7 @@ export function syncSeoMetadata(screen: Screen, isAuthenticated: boolean) {
   
   // Ensure we add a placeholder image for public pages if required (can be generic for now)
   if (isPublicPage) {
-    upsertMeta('meta[property="og:image"]', { property: "og:image", content: `${window.location.origin}/MAIN4.jpg` });
+    upsertMeta('meta[property="og:image"]', { property: "og:image", content: `${window.location.origin}${socialImage}` });
     upsertMeta('meta[name="twitter:card"]', { name: "twitter:card", content: "summary_large_image" });
   }
 
