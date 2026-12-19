@@ -1,3 +1,4 @@
+import {mountViews,angles} from './views.js';
 import {readSheet,honeySheet,sheetDesign} from './blueprint.js';
 import {TestBall} from './shot.js';
 import {kitCourse,buildPreview} from './course.js';
@@ -19,11 +20,18 @@ export function mountStudio(root,T,Exporter,openCourse,generate=null){
  #image{height:auto;width:min(100%,430px);cursor:crosshair;margin:8px auto}#image[hidden],#panels[hidden],button[hidden]{display:none}
  #panels{display:grid;grid-template-columns:2fr 1fr;gap:10px;padding:8px 0}figure{margin:0}figure:first-child{grid-row:span 2}figcaption{font-size:13px;color:#ffda8e}#panels canvas{height:auto;cursor:default;max-height:340px;object-fit:contain}
  nav{margin:7px 0}#photo{background:#e0efda;color:#214335}
+ #viewGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px}
+ #viewGrid article{background:#203f36;padding:10px;border-radius:12px}#viewGrid canvas{height:auto;cursor:default;margin:8px 0}#viewGrid button{padding:8px;font-size:12px}#viewGrid nav{justify-content:flex-start}
+ #multi{background:#0e211e;padding:6px 12px;border-radius:12px;margin:10px 0}#multi summary{font-weight:700;color:#ffd689}
  </style><section><header><h2>Willow workshop</h2><small>PAWSOME3D / MINI GOLF</small></header>
  <p>Take the wide fairway or risk the narrow bridge. Drag to rotate.</p>
  <nav><select id="view" aria-label="Preview"><option value="all">Whole course</option><option value="W">Landmark</option><option value="G">Cup and flag</option></select>
- <select id="direction" aria-label="Reference view"><option value="Sheet">Six views</option><option>Overview</option><option>Top</option><option>Front</option><option>Right</option><option>Back</option><option>Left</option></select><button id="photo">Reference PNG</button></nav>
+ <select id="direction" aria-label="Reference view"><option value="Sheet">Selected views</option><option>Overview</option><option>Top</option><option>Front</option><option>Right</option><option>Back</option><option>Left</option></select><button id="photo">Reference PNG</button></nav>
  <canvas aria-label="3D course preview"></canvas><output></output>
+ <details id="multi"><summary>Multiviews · Upload, remove or download</summary>
+ <p>Match each angle to its render. Uploaded images guide surface colors in the preview and GLB. Geometry stays fixed. Remove a view to exclude its colors and image. Restore brings back the generated angle.</p>
+ <nav><span id="viewStatus" role="status"></span><button id="zipViews">Download selected ZIP</button></nav>
+ <div id="viewGrid"></div><p>Images stay on this device. Save the ZIP before changing designs or leaving. JSON only saves the base design.</p></details>
  <nav><button id="longShot">Test wide route</button><button id="shortShot">Test shortcut</button><button id="straight">Test direct shot</button></nav>
  <p>Tests use the standalone map. Millbrook uses its original layout. Export Course GLB for the split fairways.</p>
  <nav><button id="go">Open legacy Millbrook layout</button><button id="glb">Course GLB</button><button id="piece">Piece GLB</button><button id="save">Save JSON</button></nav>
@@ -99,7 +107,7 @@ export function mountStudio(root,T,Exporter,openCourse,generate=null){
  }
  ;['longShot','shortShot','straight'].forEach((id,i)=>$('#'+id).onclick=()=>demo(i));
  function dispose(){stopShot();if(group){scene.remove(group);group.traverse(o=>{o.geometry?.dispose();o.material?.map?.dispose();o.material?.dispose()})}}
- function load(d){
+ function load(d,reset=true){
   validateMesh(d);
   const adjusted=d;
   const built=buildPreview(T,adjusted,sculpt);
@@ -107,25 +115,21 @@ export function mountStudio(root,T,Exporter,openCourse,generate=null){
   data.value=JSON.stringify(design);
   out.textContent=design.name+' · '+tiles.length+' sections · Two routes · 1 tee · 1 cup · 1 flag';
   $('#view').onchange=()=>{const v=$('#view').value;yaw=v==='W'?.34+piece.rotation.y:v==='G'?-.52:.35;pitch=v==='all'?.92:v==='W'?.31:.59;draw()};
-  $('#view').onchange()
+  updateViews(group,reset);$('#view').onchange()
  }
- function reference(){stopShot();
-  const choice=$('#direction').value;
-  const views={Top:[0,Math.PI/2-.001],Front:[0,.43],Right:[Math.PI/2,.43],Back:[Math.PI,.43],Left:[-Math.PI/2,.43],Overview:[.52,.91]};
-  const keys=choice==='Sheet'?Object.keys(views):[choice],tile=keys.length===1?1536:1024;
-  const sheet=document.createElement('canvas');sheet.width=tile*(keys.length===1?1:3);sheet.height=tile*(keys.length===1?1:2);
-  const g=sheet.getContext('2d'),ratio=renderer.getPixelRatio(),angle=rotor?.rotation.z;
-  try{
-   if(rotor)rotor.rotation.z=0;
-   renderer.setPixelRatio(1);renderer.setSize(tile,tile,false);
-   keys.forEach((k,i)=>{
-    frame(...views[k],tile,tile);renderer.render(scene,cam);
-    g.drawImage(cv,i%3*tile,Math.floor(i/3)*tile,tile,tile)
-   });
-   sheet.toBlob(b=>{if(b){save(b,choice+'.png');out.textContent='Reference ready · '+sheet.width+' × '+sheet.height}else out.textContent='PNG could not be encoded.'},'image/png')
-  }finally{if(rotor)rotor.rotation.z=angle;renderer.setPixelRatio(ratio);draw()}
- }
- $('#photo').onclick=reference;
+ const updateViews=mountViews({T,$,save,refresh:draw,
+  camera(k){frame(...angles[k],128,128);cam.updateMatrixWorld(true);return cam.clone()},
+  render(k,size){
+   stopShot();
+   const ratio=renderer.getPixelRatio(),copy=document.createElement('canvas');
+   copy.width=copy.height=size;
+   try{
+    renderer.setPixelRatio(1);renderer.setSize(size,size,false);
+    frame(...angles[k],size,size);renderer.render(scene,cam);
+    copy.getContext('2d').drawImage(cv,0,0);return copy
+   }finally{renderer.setPixelRatio(ratio);draw()}
+  }
+ });
  const photo=$('#source'),image=$('#image');
  let sourceImage=null,sheet=null;
  function clearSheet(){
@@ -169,7 +173,7 @@ export function mountStudio(root,T,Exporter,openCourse,generate=null){
   const d=structuredClone(design),r=new RegExp($('#material').value,'i');
   let found=false;
   for(const p of d.parts)if(r.test(p.name)){p.color=color;found=true}
-  if(found){load(d);out.textContent='Sampled '+color+' · Preview and export updated.'}else out.textContent='This design has no matching material.'
+  if(found){load(d,false);out.textContent='Sampled '+color+' · Preview and export updated.'}else out.textContent='This design has no matching material.'
  };
  function apply(raw){try{if(raw.length>24000)throw Error('JSON exceeds 24 KB');load(JSON.parse(raw.trim().replace(/^```json\s*|\s*```$/gi,'')))}catch(e){out.textContent='Kept previous model. '+e.message}}
  function save(blob,ext){
