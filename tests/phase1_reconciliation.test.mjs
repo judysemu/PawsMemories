@@ -45,6 +45,8 @@ test("Phase 1 Storage Accounting and Reconciliation Suite", async (t) => {
         credits INT NOT NULL DEFAULT 0
       )
     `);
+    // Migration 59 references the legacy pets primary key.
+    await pool.query("CREATE TABLE IF NOT EXISTS pets (id INT PRIMARY KEY) ENGINE=InnoDB");
     await runMigrations(pool);
   });
 

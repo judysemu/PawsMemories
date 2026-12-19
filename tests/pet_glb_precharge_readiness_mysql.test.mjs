@@ -49,6 +49,8 @@ before(async () => {
       credits INT NOT NULL DEFAULT 0,
       is_admin TINYINT(1) NOT NULL DEFAULT 0
     ) ENGINE=InnoDB`);
+    // Migration 59 references the legacy pets primary key.
+    await pool.query("CREATE TABLE IF NOT EXISTS pets (id INT PRIMARY KEY) ENGINE=InnoDB");
     await pool.query(`CREATE TABLE credit_transactions (
       id INT AUTO_INCREMENT PRIMARY KEY,
       user_phone VARCHAR(32) NOT NULL,

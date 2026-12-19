@@ -80,6 +80,8 @@ test("Phase 1 Real MySQL 8.4 Migration 19 Test Suite", async (t) => {
           email VARCHAR(190) NULL
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
       `);
+      // Migration 59 references the legacy pets primary key.
+      await conn.query("CREATE TABLE IF NOT EXISTS pets (id INT PRIMARY KEY) ENGINE=InnoDB");
 
       await conn.query(`
         CREATE TABLE marketplace_assets (
