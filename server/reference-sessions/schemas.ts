@@ -50,8 +50,10 @@ export const ReplaceSourcePhotoSchema = z
   })
   .strict();
 
+const manualPhoto = z.string().max(12000000).regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/);
 export const StartAttemptSchema = z
   .object({
+    manualViews: z.object({left:manualPhoto,right:manualPhoto,rear:manualPhoto}).strict().optional(),
     sessionUuid: z.string().uuid(),
     idempotencyKey: z.string().min(1).max(190),
   })

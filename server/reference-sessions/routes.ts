@@ -77,6 +77,7 @@ export function createReferenceSessionsRouter(
         userPhone,
         validated.sessionUuid,
         validated.idempotencyKey,
+        null, validated.manualViews,
       );
 
       const publicData = await service.getSessionPublic(session.session_uuid, userPhone, false);

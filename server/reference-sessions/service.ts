@@ -36,7 +36,7 @@ import {
 } from "./repository";
 import { privateReferenceStorage, type ReferenceStorageAdapter } from "./storage";
 import { evaluateReferenceConsistency } from "./consistency";
-import { inspectReferenceImage, MIN_REFERENCE_DIMENSION_PX, type ReferenceImageProvider } from "./provider";
+import { canonicalFrontImage, inspectReferenceImage, MIN_REFERENCE_DIMENSION_PX, type ReferenceImageProvider } from "./provider";
 import { ORDERED_VIEW_KINDS } from "./types";
 import type {
   ReferenceSessionRecord,
@@ -268,6 +268,7 @@ export class ReferenceSessionService {
     sessionUuid: string,
     idempotencyKey: string,
     retryNotes?: string | null,
+    manualViews?: Record<"left"|"right"|"rear",string>,
   ): Promise<{ session: ReferenceSessionRecord; attempt: ReferenceAttemptRecord }> {
     const pool = this.getPoolFn();
     const connection = await pool.getConnection();
@@ -347,7 +348,7 @@ export class ReferenceSessionService {
         photoBuffer = await this.storage.loadReferenceObject(sourceVersion.object_key);
         photoMimeType = sourceVersion.mime_type;
       }
-      const genResult = await this.provider.generateMultiview(
+      const genResult = manualViews ? await prepareManualViews(photoBuffer,manualViews) : await this.provider.generateMultiview(
         {
           prompt: session.prompt,
           photoBuffer,
@@ -395,7 +396,7 @@ export class ReferenceSessionService {
               attemptNumber: nextAttemptNumber,
               viewKind: viewPayload.viewKind,
             },
-            sourceProvider: this.provider.name,
+            sourceProvider: genResult.provider,
             license: "proprietary",
             commercialUseEligible: false,
           },
@@ -493,7 +494,7 @@ export class ReferenceSessionService {
 
       throw error instanceof ReferenceSessionError
         ? error
-        : new ReferenceSessionError(`Attempt generation failed: ${error.message}`, "GENERATION_FAILED");
+        : new ReferenceSessionError(/HTTP 403, code 2010/.test(error.message) ? "Tripo has insufficient API credits (2010). Upload four views manually to skip view generation. Model creation still requires provider credits." : `Attempt generation failed: ${error.message}`, "GENERATION_FAILED");
     } finally {
       connection.release();
     }
@@ -746,4 +747,16 @@ export class ReferenceSessionService {
       approvedAt,
     };
   }
+}
+
+export async function prepareManualViews(front: Buffer|null, supplied: Record<"left"|"right"|"rear",string>){
+  if(!front)throw new ReferenceSessionError("Upload a front photo first.","MISSING_SOURCE");
+  const views=[];
+  for(const viewKind of ["front","left","right","rear"] as const){
+    const data=viewKind==="front"?front:decodeBase64Image(supplied[viewKind]);
+    const mime=viewKind==="front"?undefined:supplied[viewKind].split(";")[0].slice(5);
+    if(mime)await inspectReferenceImage(data,mime,1);
+    views.push({...await canonicalFrontImage(data),viewKind,isSynthesized:false});
+  }
+  return {provider:"manual",model:"manual-views-v1",views};
 }

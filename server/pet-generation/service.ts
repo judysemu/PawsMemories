@@ -298,6 +298,21 @@ export class PetGlbService {
     return result;
   }
 
+  async downloadReference(orderUuid:string,ownerPhone:string,field:string){
+    const order=await this.requireOwned(orderUuid,ownerPhone);
+    if(!["frontUrl","leftUrl","rightUrl","rearUrl"].includes(field))return null;
+    const ref=order.referenceManifest?.[field];
+    const match=typeof ref==="string"&&/^asset:\/\/([a-f0-9-]{36})\/versions\/([1-9][0-9]*)$/i.exec(ref);
+    if(!match)return null;
+    const {findAssetByUuid,findVersionByAssetAndNumber}=await import("../assets/repository");
+    const pool=this.deps.getPool(),asset=await findAssetByUuid(pool,match[1]);
+    if(!asset||asset.owner_id!==ownerPhone)return null;
+    const v=await findVersionByAssetAndNumber(pool,asset.id,Number(match[2]));
+    if(!v||v.asset_id!==asset.id||!/^image\/(png|jpeg|webp)$/.test(v.mime_type))return null;
+    const {loadReferenceObject}=await import("../reference-sessions/storage");
+    return {mime:v.mime_type,bytes:await loadReferenceObject(v.object_key)};
+  }
+
   async submitReferenceManifest(
     orderUuid: string,
     ownerPhone: string,

@@ -1097,6 +1097,7 @@ async function startServer() {
     "/api/bim/import-ifc",
     "/api/bim/propose",
     "/api/create-pipeline/generate-reference",
+    "/api/reference-sessions/start",
     "/api/reference-sessions/create",
     "/api/reference-sessions/replace-source",
     "/api/print-uploads",

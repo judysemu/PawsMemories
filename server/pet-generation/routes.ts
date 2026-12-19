@@ -180,6 +180,16 @@ export function createPetGenerationRouter(deps: PetGlbServiceDeps): Router {
     } catch (err) { fail(res, err); }
   });
 
+  router.get("/orders/:orderUuid/references/:field", async(req,res)=>{
+    const phone=phoneOf(req);
+    if(!phone)return res.sendStatus(401);
+    try{
+      const image=await service.downloadReference(req.params.orderUuid,phone,req.params.field);
+      if(!image)return res.sendStatus(404);
+      res.set("Cache-Control","private, no-store").type(image.mime).send(image.bytes);
+    }catch(err){fail(res,err)}
+  });
+
   router.post("/orders/:orderUuid/references", writeLimiter, async (req, res) => {
     const phone = phoneOf(req);
     if (!phone) return res.status(401).json({ error: "UNAUTHORIZED" });

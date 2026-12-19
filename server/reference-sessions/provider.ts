@@ -86,7 +86,7 @@ export class FakeReferenceImageProvider implements ReferenceImageProvider {
 
 const sleep = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
-async function canonicalFrontImage(photoBuffer: Buffer): Promise<GeneratedViewPayload> {
+export async function canonicalFrontImage(photoBuffer: Buffer): Promise<GeneratedViewPayload> {
   const imageBuffer = await sharp(photoBuffer, { failOn: "error", limitInputPixels: 40_000_000 })
     .rotate()
     .resize(CANONICAL_REFERENCE_DIMENSION_PX, CANONICAL_REFERENCE_DIMENSION_PX, {

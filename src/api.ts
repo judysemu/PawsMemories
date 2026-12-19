@@ -1273,11 +1273,12 @@ export async function createReferenceSession(
 export async function startReferenceAttempt(
   sessionUuid: string,
   idempotencyKey: string,
+  manualViews?: Record<"left"|"right"|"rear",string>,
 ): Promise<{ success: boolean; session: any }> {
   const res = await authedFetch("/api/reference-sessions/start", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ sessionUuid, idempotencyKey }),
+    body: JSON.stringify({ sessionUuid, idempotencyKey, manualViews }),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));

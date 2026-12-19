@@ -1,3 +1,4 @@
+import {zipSync} from "three/examples/jsm/libs/fflate.module.js";
 import {readSheet} from '../../shared/woodland/blueprint.js';
 import { ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -428,12 +429,13 @@ export default function PetModelStudio() {
     ? sheetOriginal ? "Miniature golf. Preserve the single course, materials and landmarks as shown. Omit lettering and diagrams." : styleDirection.trim() || STYLE_PRESETS.find((preset) => preset.id === stylePreset)?.text || ""
     : "";
 
+  const effectiveRig = includeRig && !sheetOriginal;
   const total = useMemo(() => {
     if (!product) return 0;
     return product.prices.base
       + (includeTexture ? product.prices.texture : 0)
-      + (includeRig ? product.prices.rig : 0);
-  }, [product, includeTexture, includeRig]);
+      + (effectiveRig ? product.prices.rig : 0);
+  }, [product, includeTexture, effectiveRig]);
 
   const selectOrder = useCallback((next: OrderView) => {
     const nextIdentity = `${next.order.orderUuid}:${next.order.approvedVersionId ?? "none"}`;
@@ -516,6 +518,40 @@ export default function PetModelStudio() {
     };
   }, [previewIdentity, view?.currentStage?.stage, view?.order.orderUuid]);
 
+  const [draft,setDraft]=useState<{id:string;images:Record<string,string>}|null>(null);
+  const draftId=view?.order.orderUuid||"new";
+  const editing=draft?.id===draftId;
+  const images=editing?draft.images:(view?.order.referenceManifest||references);
+  const complete=REFERENCE_FIELDS.every(([key])=>Boolean(images[key]));
+  function changeAngle(key:string,value:string){
+    setDraft({id:draftId,images:{...images,[key]:value}});
+  }
+  async function angleBlob(key:string){
+    const src=images[key];
+    if(!src)throw Error("Replace the missing view first.");
+    if(src.startsWith("data:"))return (await fetch(src)).blob();
+    if(!view)throw Error("Select a local photo.");
+    const r=await authedFetch("/api/pet-glb/orders/"+view.order.orderUuid+"/references/"+key);
+    if(!r.ok||!r.headers.get("Content-Type")?.startsWith("image/"))throw Error("Could not load the saved view. Replace it with a local image or refresh the order.");
+    return r.blob();
+  }
+  async function downloadAngles(only?:string){
+    setBusy(true);setError(null);
+    try{
+      const files:Record<string,Uint8Array>={};
+      let blob:Blob|undefined;
+      for(const [key] of REFERENCE_FIELDS){
+        if(!images[key]||(only&&only!==key))continue;
+        blob=await angleBlob(key);
+        files[key.replace("Url","")+"."+blob.type.split("/")[1]]=new Uint8Array(await blob.arrayBuffer());
+      }
+      if(!blob)return;
+      const a=document.createElement("a");
+      a.href=URL.createObjectURL(only?blob:new Blob([zipSync(files,{level:0}).slice().buffer as ArrayBuffer],{type:"application/zip"}));
+      a.download=only?Object.keys(files)[0]:"Pawsome3D-views.zip";
+      a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+    }catch(e){setError((e as Error).message)}finally{setBusy(false)}
+  }
   const start = async () => {
     if (startInFlightRef.current) return;
     startInFlightRef.current = true;
@@ -523,7 +559,18 @@ export default function PetModelStudio() {
     setError(null);
     setGenerationMessage("Preparing your reference session…");
     try {
-      const sourceImage = references.frontUrl;
+      const manual:Record<string,string>={};
+      if(editing){
+        if(!complete)throw Error("Provide front, left, rear and right views before saving.");
+        for(const [key] of REFERENCE_FIELDS){
+          const blob=await angleBlob(key);
+          manual[key]=await new Promise<string>((resolve,reject)=>{
+            const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));
+            reader.onerror=()=>reject(Error("Could not read image"));reader.readAsDataURL(blob)
+          });
+        }
+      }
+      const sourceImage = editing?manual.frontUrl:references.frontUrl;
       if (!sourceImage) {
         throw new Error("Add one clear pet photo to prepare the model reference.");
       }
@@ -533,12 +580,12 @@ export default function PetModelStudio() {
         subjectProfile,
         sourceImage,
       );
-      setReferenceSessionUuid(session.sessionUuid);
+      if(!view)setReferenceSessionUuid(session.sessionUuid);
       const requiredViewKinds = product.referenceRequirements.requiredViewKinds;
-      setGenerationMessage(product.referenceRequirements.generatedForApproval.length
+      setGenerationMessage(editing?"Preparing your four uploaded views…":product.referenceRequirements.generatedForApproval.length
         ? "Generating left, right, and rear views…"
         : "Preparing your uploaded photo inside Pawsome3D…");
-      const generated = await startReferenceAttempt(session.sessionUuid, `views_${crypto.randomUUID()}`);
+      const generated = await startReferenceAttempt(session.sessionUuid, `views_${crypto.randomUUID()}`,editing?{left:manual.leftUrl,right:manual.rightUrl,rear:manual.rearUrl}:undefined);
       const generatedViews = (generated.session.views || []) as GeneratedReferenceView[];
       const manifestHash = String(generated.session.manifestHash || "");
       if (generatedViews.length !== requiredViewKinds.length || !manifestHash) {
@@ -546,20 +593,26 @@ export default function PetModelStudio() {
       }
       const generatedManifest = manifestFromRequiredReferenceViews(generatedViews, requiredViewKinds);
       setGenerationMessage("Creating your private model build…");
-      const created = await requestJson("/api/pet-glb/orders", {
+      const created = view || await requestJson("/api/pet-glb/orders", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           meshProfile,
           subjectProfile,
           includeTexture,
-          includeRig,
+          includeRig:effectiveRig,
           textureQuality,
           styleDirection: selectedStyle || null,
           facialRig: false,
         }),
       }) as OrderView;
-      applyView(created);
+      if(!view&&!editing)applyView(created);
+      if(view?.currentStage?.state==="awaiting_customer_approval"){
+        await requestJson("/api/pet-glb/orders/"+view.order.orderUuid+"/stages/reference/reject",{
+          method:"POST",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({idempotencyKey:idempotencyKey(),attemptUuid:view.currentStage.attemptUuid,reason:"Replacing with manually reviewed views."})
+        });
+      }
       setGenerationMessage("Saving the generated views for your review…");
       const awaitingApproval = await requestJson(`/api/pet-glb/orders/${created.order.orderUuid}/references`, {
         method: "POST",
@@ -570,7 +623,7 @@ export default function PetModelStudio() {
         }),
       }) as OrderView;
       setReferences(generatedManifest as Record<string, string>);
-      applyView(awaitingApproval);
+      setDraft(null);applyView(awaitingApproval);
       setGenerationMessage("Review the views, then approve them or request one free remake.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not prepare the model reference.");
@@ -581,7 +634,7 @@ export default function PetModelStudio() {
     }
   };
 
-  const optimizeReferenceFile = (file: File): Promise<string> => new Promise((resolve, reject) => {
+  const optimizeReferenceFile = (file: File,detectSheet=true): Promise<string> => new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error("Could not read the reference photo."));
     reader.onload = () => {
@@ -594,11 +647,11 @@ export default function PetModelStudio() {
         canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
         canvas.getContext("2d")?.drawImage(image, 0, 0, canvas.width, canvas.height);
         if(image.naturalWidth*image.naturalHeight>40000000){reject(new Error("Please resize the image to 40 megapixels or less."));return}
-        const sheet=readSheet(image);
+        const sheet=detectSheet?readSheet(image):null;
         const original=canvas.toDataURL("image/jpeg",0.9);
-        setSheetOriginal(sheet ? original : "");
+        if(detectSheet)setSheetOriginal(sheet ? original : "");
         if(sheet){
-          setIncludeRig(false);
+
           resolve(sheet.panels.primary.toDataURL("image/jpeg",0.94));
         }else resolve(original);
       };
@@ -660,15 +713,6 @@ export default function PetModelStudio() {
     setError(null);
     setGenerationMessage("Creating a new reference set…");
     try {
-      await requestJson(`/api/pet-glb/orders/${view.order.orderUuid}/stages/reference/reject`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          idempotencyKey: idempotencyKey(),
-          attemptUuid: stage.attemptUuid,
-          reason: "Customer requested a new reference-view set.",
-        }),
-      });
       const retried = await retryReferenceAttempt(
         referenceSessionUuid,
         `retry_${crypto.randomUUID()}`,
@@ -680,6 +724,15 @@ export default function PetModelStudio() {
         throw new Error("The remake did not return the complete reference set.");
       }
       const regeneratedManifest = manifestFromRequiredReferenceViews(generatedViews, requiredViewKinds);
+      await requestJson(`/api/pet-glb/orders/${view.order.orderUuid}/stages/reference/reject`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          idempotencyKey: idempotencyKey(),
+          attemptUuid: stage.attemptUuid,
+          reason: "Customer requested a new reference-view set.",
+        }),
+      });
       const awaitingApproval = await requestJson(`/api/pet-glb/orders/${view.order.orderUuid}/references`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -796,7 +849,7 @@ export default function PetModelStudio() {
   // renders a still-image grid and has no GLB to load.
   const requiresModelPreview = Boolean(stage && stage.stage !== "reference");
   const modelPreviewVisible = Boolean(previewUrl) && viewerLoaded && !viewerFailed;
-  const canApprove = stageApprovable
+  const canApprove = !editing && stageApprovable
     && (!requiresModelPreview || modelPreviewVisible)
     && (stage?.stage !== "rig" || rigReviewConfirmed);
   const approvalBlockedReason = !stageApprovable || !requiresModelPreview || modelPreviewVisible
@@ -808,7 +861,7 @@ export default function PetModelStudio() {
     "reference",
     "base",
     ...(view?.order.includeTexture ?? includeTexture ? ["texture" as const] : []),
-    ...(view?.order.includeRig ?? includeRig ? ["rig_check" as const, "rig" as const] : []),
+    ...(view?.order.includeRig ?? effectiveRig ? ["rig_check" as const, "rig" as const] : []),
   ];
 
   const activeStageIndex = stage ? selectedStages.indexOf(stage.stage) : -1;
@@ -851,8 +904,8 @@ export default function PetModelStudio() {
           <section>
             <h2 className="text-xs font-black uppercase tracking-[0.16em] text-on-surface-variant">Your pet</h2>
             <label className="mt-3 flex min-h-24 cursor-pointer items-center justify-center rounded-2xl border-2 border-dashed border-primary/35 bg-primary/5 p-3 text-center">
-              <input className="sr-only" type="file" accept="image/png,image/jpeg,image/webp" onChange={loadReferenceFiles} disabled={Boolean(view)} />
-              <span className="text-xs"><strong className="block text-sm">Choose a pet photo or Honey Bee blueprint</strong>Full photo or upright 4:3 technical sheet</span>
+              <input className="sr-only" type="file" accept="image/png,image/jpeg,image/webp" onChange={loadReferenceFiles} disabled={Boolean(view)||editing||busy} />
+              <span className="text-xs"><strong className="block text-sm">Choose one pet photo or Honey Bee blueprint</strong>Full photo or upright 4:3 technical sheet</span>
             </label>
             {sheetOriginal && !view && <div className="mt-2 text-sm">
               Technical sheet detected. Only the main view will be sent. Detail A is a close-up of the same object.
@@ -888,7 +941,7 @@ export default function PetModelStudio() {
               </label>
             )}
             <label className="mt-2 flex items-start gap-3 rounded-xl border border-outline-variant/30 p-3 text-xs">
-              <input type="checkbox" checked={includeRig} disabled={Boolean(view) || !product.rigGeneration.available} onChange={(event) => setIncludeRig(event.target.checked)} />
+              <input type="checkbox" checked={view?.order.includeRig ?? effectiveRig} disabled={Boolean(view) || Boolean(sheetOriginal) || !product.rigGeneration.available} onChange={(event) => setIncludeRig(event.target.checked)} />
               <span><strong className="block">Make animation-ready</strong><span className="text-on-surface-variant">{product.rigGeneration.available ? "Adds a pet body skeleton after texturing." : product.rigGeneration.reason}</span></span>
             </label>
             <p className="mt-2 text-[10px] leading-relaxed text-on-surface-variant">Animation-ready body rig · {product.prices.rig} PupCoins. Facial blendshapes are separate from the body/skeletal rig above and are not for sale. AI behavior is not embedded in the GLB.</p>
@@ -910,8 +963,43 @@ export default function PetModelStudio() {
             )}
           </section>
 
+          {(!view||stage?.stage==="reference"||view.order.referenceManifest) && (
+            <section className="rounded-xl border border-primary/30 p-3 text-xs">
+              <h2 id="manual-angles" tabIndex={-1} className="font-black text-sm">Multiviews</h2>
+              <p className="my-2">Manual upload skips Tripo view generation. Replace removed angles before saving. The model requires four views and separate approval.</p>
+              <div className="grid grid-cols-2 gap-2">
+              {REFERENCE_FIELDS.map(([key,label])=>(
+                <div key={key} className="rounded-lg bg-surface-container-low p-2">
+                  <strong>{label}</strong>
+                  {images[key]?<img className="h-24 w-full object-contain" src={images[key]} alt={label+" reference"}/>:<p className="py-3">Missing</p>}
+                  <div className="flex flex-wrap gap-2 text-primary font-bold">
+                  {(!view||stage?.stage==="reference")&&<>
+                  <label className="cursor-pointer underline">{images[key]?"Replace":"Upload"}
+                    <input type="file" aria-label={"Upload "+label} className="sr-only" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={async e=>{
+                      const f=e.target.files?.[0];e.target.value="";if(!f)return;
+                      setBusy(true);setError(null);
+                      try{
+                        if(f.size>15000000)throw Error("Choose an image under 15 MB.");
+                        changeAngle(key,await optimizeReferenceFile(f,false));
+                      }catch(err){setError((err as Error).message)}finally{setBusy(false)}
+                    }}/>
+                  </label>
+                  {images[key]&&<button disabled={busy} onClick={()=>changeAngle(key,"")}>Remove</button>}
+                  </>}
+                  {images[key]&&<button disabled={busy} onClick={()=>downloadAngles(key)}>Download</button>}
+                  </div>
+                </div>
+              ))}
+              </div>
+              <button disabled={busy||!Object.values(images).some(Boolean)} className="py-2 font-bold underline" onClick={()=>downloadAngles()}>Download views ZIP</button>
+              {editing&&<>
+                <button disabled={!complete||busy} className="block w-full rounded-lg bg-primary p-3 text-on-primary font-bold disabled:opacity-40" onClick={start}>Save four views for review · Free</button>
+                <button disabled={busy} className="py-2 underline" onClick={()=>setDraft(null)}>Discard edits</button>
+              </>}
+            </section>
+          )}
           {!view ? (
-            <button type="button" onClick={start} disabled={busy || !primaryReferenceReady}
+            <button type="button" onClick={start} disabled={busy || editing || !primaryReferenceReady}
               className="w-full rounded-2xl bg-primary px-4 py-3 text-sm font-black text-on-primary shadow-lg disabled:opacity-40">
               {busy ? "Starting your pet…" : "Build my pet · up to " + total + " PupCoins"}
             </button>
@@ -1021,6 +1109,10 @@ export default function PetModelStudio() {
                   ? "The idle animation plays here so bent limbs or a broken rig cannot be hidden by a static preview."
                   : "Approval is bound to this exact saved version before another paid stage can start."}
               </p>
+              {stage?.stage === "reference" && <div className="flex flex-wrap gap-3 font-bold text-primary">
+                <button type="button" onClick={()=>document.getElementById("manual-angles")?.focus()}>Edit or upload views</button>
+                <button type="button" disabled={busy} onClick={()=>downloadAngles()}>Download ZIP</button>
+              </div>}
               {stage?.stage === "rig" && (
                 <label className="flex items-start gap-2 rounded-lg border border-primary/25 bg-surface/70 p-2 font-semibold">
                   <input
@@ -1039,7 +1131,7 @@ export default function PetModelStudio() {
               <button type="button" onClick={approveCustomerStage} disabled={busy || !canApprove} title={approvalBlockedReason || undefined} className="w-full rounded-xl bg-primary px-3 py-2 font-black text-on-primary disabled:opacity-40">
                 {stage?.stage === "reference" ? `Approve reference & build · ${view?.quote.base || 0} PupCoins` : "Approve this model and continue"}
               </button>
-              <button type="button" onClick={rejectCustomerStage} disabled={busy || (stage?.stage === "reference" && !view.referenceSession)} className="w-full rounded-xl border border-outline-variant/40 px-3 py-2 font-black disabled:opacity-40">
+              <button type="button" onClick={rejectCustomerStage} disabled={editing || busy || (stage?.stage === "reference" && !view.referenceSession)} className="w-full rounded-xl border border-outline-variant/40 px-3 py-2 font-black disabled:opacity-40">
                 {stage?.stage === "reference"
                   ? !view.referenceSession ? "Start a new build to change photo" : "Remake these views"
                   : "This needs a remake"}
