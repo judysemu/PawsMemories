@@ -47,6 +47,7 @@ const PawprintsScreen = lazy(() => import("./components/PawprintsStudio"));
 const FidosStylesScreen = lazy(() => import("./components/FidosStylesScreen"));
 const FurBinScreen = lazy(() => import("./components/FurBinScreen"));
 const PrintShopScreen = lazy(() => import("./components/PrintShopScreen"));
+const MiniGolfStudio = lazy(() => import("./components/MiniGolfStudio"));
 const WagsAdminPanel = lazy(() => import("./components/WagsAdminPanel"));
 const PetHealthScreen = lazy(() => import("./components/PetHealthScreen"));
 const WagsInboxScreen = lazy(() => import("./components/WagsInboxScreen"));
@@ -239,6 +240,7 @@ export default function App() {
   const [creditSuccessMsg, setCreditSuccessMsg] = useState("");
   const [showHelpModal, setShowHelpModal] = useState(false);
   /** Header overflow menu — holds the controls demoted from the icon row. */
+  const [golfOpen,setGolfOpen] = useState(false);
   const [showShellMenu, setShowShellMenu] = useState(false);
 
   const [albums, setAlbums] = useState<Album[]>([]);
@@ -943,7 +945,10 @@ export default function App() {
 
         {currentScreen === Screen.CREATE && (
           isAuthed
-            ? <PetModelStudio />
+            ? <>
+                {userProfile.isAdmin && <button className="mx-auto my-3 block rounded-xl bg-emerald-900 px-5 py-3 text-white" onClick={()=>setGolfOpen(!golfOpen)}>{golfOpen?'Back to pet studio':'Mini golf · Willow workshop'}</button>}
+                {userProfile.isAdmin && golfOpen ? <Suspense fallback={<p>Loading workshop…</p>}><MiniGolfStudio /></Suspense> : <PetModelStudio />}
+              </>
             : <CreateScreen onNavigate={setCurrentScreen} />
         )}
         {currentScreen === Screen.CREATE_REFERENCE && (

@@ -23,6 +23,7 @@ import {
 } from "./service";
 import { DeterministicMathSolver } from "./service";
 import { CollarBuildSchema, COLLAR_SIZE_PRESETS, collarSpatialJob } from "./collar";
+import { Brief, makePlanner } from "../minigolf-generator/m4";
 import { MiniGolfCoursePlanSchema, validateMiniGolfCourse } from "../minigolf-generator/domain";
 
 function getRequestUserPhone(req: Request): string | null {
@@ -141,6 +142,23 @@ export function createSpatialGeneratorRouter(
     message: { error: "Too many poll requests" },
     standardHeaders: true,
     legacyHeaders: false,
+  });
+
+  const planMesh=makePlanner();
+  router.post("/minigolf/mesh",jobCreateLimiter,async(req:Request,res:Response)=>{
+    res.setHeader("Cache-Control","private, no-store");
+    const owner=getRequestUserPhone(req);
+    if(!owner)return res.status(401).json({error:"Authentication required"});
+    if(process.env.MINIGOLF_M4_ENABLED!=="true")return res.status(403).json({error:"M4 disabled. Use desktop import."});
+    if(!Brief.safeParse(req.body).success)return res.status(400).json({error:"Use 4 to 480 characters"});
+    try{
+      return res.json(await planMesh(owner,req.body,process.env.MINIMAX_API_KEY||"",Number(process.env.MINIGOLF_M4_DAILY_LIMIT||1)));
+    }catch(e){
+      const code=e instanceof Error?e.message:"";
+      if(code==="M4_LIMIT")return res.status(429).json({error:"Generation limit reached. Use desktop import."});
+      if(code==="M4_DISABLED")return res.status(503).json({error:"API generation is unavailable. Use desktop import."});
+      return res.status(502).json({error:"No valid mesh received. No automatic retry."});
+    }
   });
 
   router.post("/minigolf/validate", jobCreateLimiter, (req: Request, res: Response) => {
