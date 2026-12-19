@@ -1,7 +1,7 @@
 // Shared by the authoring tool and the course player. Never execute model output.
 export const meshInstruction = `Design an original, richly detailed woodland mini golf landmark. Output JSON only:
-{"name":"title","layout":"TFWBRG","parts":[{"name":"part","color":"#966334","rings":[[0,0,0,0.7,0.6],[0,1,0,0.4,0.4]]}]}.
-Use 8 to 24 parts, each a closed loft of 2 to 12 elliptical horizontal rings [x,y,z,xRadius,zRadius] in metres. Y up, front +Z. Strictly increasing y from 0 to 3.5 per part, radii at least 0.01. Keep abs(x)+xRadius and abs(z)+zRadius <=1. At least one part rests on y=0. Build an inventive silhouette with layered details, warm timber, moss, amber glazing, weathered stone or copper as appropriate. No external assets. Names 1–48 characters. One W socket receives the entire custom landmark above an automatic turf underpass. Do not model the base, turf or course in parts. Layout is T tee, 1–10 intermediate letters including exactly one W, G cup. Other letters F straight, L left, R right, B bridge, O oak, H honey, S shack, D sand. Avoid self crossings. Use compact JSON and leading zeros for decimals.`;
+{"name":"title","layout":"TWRBROHFRDRG","parts":[{"name":"part","color":"#966334","rings":[[0,0,0,0.7,0.6],[0,1,0,0.4,0.4]]}]}.
+One continuous loop, one tee, one sunken cup and one flagstick with a single flag are supplied by the engine. Never include any tee, hole, cup, flagstick, flag or green among the parts. For windmills use a tapered lighthouse tower with a lantern and conical roof. Name its tower, door and roof materials explicitly. Four lattice spokes and an axle are separate engine parts. Use 8 to 24 parts, each a closed loft of 2 to 12 elliptical horizontal rings [x,y,z,xRadius,zRadius] in metres. Y up, front +Z. Strictly increasing y from 0 to 3.5 per part, radii at least 0.01. Keep abs(x)+xRadius and abs(z)+zRadius <=1. At least one part rests on y=0. Build an inventive silhouette with layered details, warm timber, moss, amber glazing, weathered stone or copper as appropriate. No external assets. Names 1–48 characters. One W socket receives the entire custom landmark above an automatic turf underpass. Do not model the base, turf or course in parts. Layout is T tee, 1–16 intermediate letters including exactly one W, G cup. Other letters F straight, L left, R right, B bridge, O oak, H honey, S shack, D sand. Close the loop onto the back of the tee and avoid crossings. Use compact JSON and leading zeros for decimals.`;
 export function validateMesh(input){
  const fail=msg=>{throw Error(msg)};
  const keys=(a,list)=>{if(!a||typeof a!=='object'||Object.keys(a).sort().join()!==list)fail('Unexpected design fields')};
@@ -19,6 +19,7 @@ export function validateMesh(input){
  let grounded=false;
  for(const p of parts){
   keys(p,'color,name,rings');name(p.name);
+  if(/(?:^|[^a-z])(?:flag(?:stick|pole)?|pennant|cup|hole|tee(?:box)?|green)(?:[^a-z]|$)/i.test(p.name))fail('The course supplies its own tee, cup and flag. Remove '+p.name);
   if(typeof p.color!=='string'||!/^#[a-f0-9]{6}$/i.test(p.color)||!Array.isArray(p.rings)||p.rings.length<2||p.rings.length>12)fail('Invalid color or ring count');
   let last=-1;
   for(const r of p.rings){

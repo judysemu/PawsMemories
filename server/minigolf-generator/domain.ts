@@ -14,7 +14,7 @@ import { z } from "zod";
 
 export const MINI_GOLF_SCHEMA = "pawsome3d.minigolf.course/1" as const;
 export const MINI_GOLF_LIMITS = {
-  maxHoles: 18,
+  maxHoles: 1,
   maxPropPrimitivesPerHole: 40,
   maxTerrainPatchesPerHole: 8,
   maxGridPerAxis: 8,
@@ -225,7 +225,7 @@ export function validateMiniGolfCourse(input: unknown): MiniGolfValidationIssue[
   const spanY = env.playArea.max[1] - env.playArea.min[1];
   if (spanX <= 0 || spanY <= 0 || spanX > 60 || spanY > 60 || env.playArea.min[0] < env.min[0] || env.playArea.min[1] < env.min[1] || env.playArea.max[0] > env.max[0] || env.playArea.max[1] > env.max[1]) out.push(issue("V-ENVELOPE", ["envelope", "playArea"], "Play area must be positive and contained within the envelope, with each span at most 60 m."));
   if (plan.course.holeCount !== plan.course.holes.length || plan.course.holes.length > MINI_GOLF_LIMITS.maxHoles) {
-    out.push(issue("V-HOLE-COUNT", ["course"], "holeCount must match holes.length and be 1–18.", plan.course.holes.length, MINI_GOLF_LIMITS.maxHoles));
+    out.push(issue("V-HOLE-COUNT", ["course"], "holeCount must match holes.length and be exactly 1.", plan.course.holes.length, MINI_GOLF_LIMITS.maxHoles));
   }
   for (const [axis, i] of [["x", 0], ["y", 1], ["z", 2]] as const) {
     if (env.min[i] >= env.max[i]) out.push(issue("V-ENVELOPE", ["envelope", axis], "Envelope minimum must be below maximum."));
@@ -344,6 +344,7 @@ export function validateMiniGolfCourse(input: unknown): MiniGolfValidationIssue[
 
 export const MINIGOLF_COURSE_PLANNER_SYSTEM_PROMPT = [
   "Generate a Pawsome3D mini-golf course plan as strict JSON matching pawsome3d.minigolf.course/1.",
+  "Create exactly one hole with a single tee box, a continuous loop returning to a separate green beside the tee, and one cup. The renderer supplies one flagstick and one flag. Windmills use separate lattice spokes mounted on a lighthouse tower.",
   "Use meters and axes X right, Y forward, Z up. Describe tee, cup, ordered fairway terrain ribbons, green, hazards, collision roles, and obstacles.",
   "Keep each hole playable: at most 10 ribbons, 12 nodes per ribbon, 8 terrain patches, 8x8 terrain grid, 40 prop primitives, minimum path width 0.6 m, ramp slope at most 20 degrees.",
   "Do not place barriers across the entire route. Rotating obstacle collision must reserve its complete sweep radius. Water is hazard_reset; sand is play_slow_trap.",

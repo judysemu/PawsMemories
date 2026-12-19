@@ -37,3 +37,21 @@ test('no retry or fallback on malformed output',async()=>{
  const plan=makePlanner(async()=>{calls++;return Response.json({choices:[{message:{content:'{}'}}]})});
  await assert.rejects(plan('alice',{prompt:'Bridge'},'mock',1));assert.equal(calls,1)
 });
+
+import {buildPreview,closeLoop,plotLoop} from '../shared/woodland/course.js';
+test('Single playable loop, open cup and detachable windmill spokes',()=>{
+ for(const layout of ['TWG','TOWBRSG',willow.layout]){
+  const loop=closeLoop(layout);
+  assert(plotLoop(loop).closed);
+  const {course,rotor}=buildPreview(T,{...willow,layout:loop},sculpt);
+  course.updateMatrixWorld(true);
+  const names=[];course.traverse(n=>names.push(n.name));
+  for(const name of ['Tee box','Cup','Flagstick','Flag'])assert.equal(names.filter(n=>n===name).length,1);
+  assert.equal(rotor.children.filter(n=>/^Spoke /.test(n.name)).length,4);
+  const at=course.getObjectByName('Cup').getWorldPosition(new T.Vector3());
+  const ray=new T.Raycaster(at.add(new T.Vector3(.13,1,0)),new T.Vector3(0,-1,0));
+  assert.equal(ray.intersectObject(course,true)[0].object.name,'Cup bottom');
+ }
+ for(const bad of ['TTWG','TWGG','W'])assert.throws(()=>closeLoop(bad));
+ for(const name of ['Second tee','Flagstick','Cup','flag'])assert.throws(()=>validateMesh({...willow,parts:[{...willow.parts[0],name}]}),/course supplies/);
+});

@@ -1,3 +1,4 @@
+import {closeLoop} from '../../shared/woodland/course';
 import {meshInstruction,validateMesh} from '../../shared/woodland/mesh';
 import {createHash} from 'node:crypto';
 import {z} from 'zod';
@@ -29,7 +30,8 @@ export function makePlanner(request:typeof fetch=fetch){
    if(choice?.finish_reason==='length'||typeof choice?.message?.content!=='string')throw Error('M4_INCOMPLETE');
    const raw=choice.message.content.replace(/<think>[\s\S]*?<\/think>/gi,'').trim().replace(/^```(?:json)?\s*|\s*```$/gi,'');
    if(raw.length>24000)throw Error('M4_SIZE');
-   return validateMesh(JSON.parse(raw))
+   const design=validateMesh(JSON.parse(raw));
+   return {...design,layout:closeLoop(design.layout)}
   })();
   cache.set(id,{until:now+86400000,job});
   try{return {design:await job,cached:false}}catch(e){cache.delete(id);throw e}

@@ -1,6 +1,6 @@
 export default {
   "name": "Willow Mill",
-  "layout": "TFWBRG",
+  "layout": "TWRBROHFRDRG",
   "parts": [
     {
       "name": "mill_tower_lower",

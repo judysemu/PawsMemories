@@ -1,3 +1,4 @@
+import {closeLoop,buildPreview} from './course.js';
 import {meshInstruction,validateMesh,sculpt} from './mesh.js';
 import willow from './willow.js';
 
@@ -12,72 +13,113 @@ export function mountStudio(root,T,Exporter,openCourse,generate=null){
  canvas{width:100%;height:clamp(250px,40vh,420px);border-radius:14px;display:block;touch-action:none;cursor:grab}
  #go,#copy{background:#f5c46b;color:#172b24}summary{cursor:pointer;padding:10px 0}
  output{display:block;color:#ffd689;margin:10px 0;overflow-wrap:anywhere}small{color:#bad4c9}
+ select{padding:10px;border-radius:8px;background:#25473a;color:white;font-size:14px;border:1px solid #648b70}
+ #image{height:auto;width:min(100%,430px);cursor:crosshair;margin:8px auto}#image[hidden]{display:none}
+ nav{margin:7px 0}#photo{background:#e0efda;color:#214335}
  </style><section><header><h2>Willow workshop</h2><small>PAWSOME3D / MINI GOLF</small></header>
- <p>Design a landmark over a playable turf tunnel. Drag to rotate.</p>
- <canvas aria-label="3D landmark preview"></canvas><output></output>
- <nav><button id="go">Build in Millbrook</button><button id="glb">Piece GLB</button><button id="save">Save JSON</button></nav>
- <textarea rows="2" maxlength="480" aria-label="Landmark brief">A honeycomb windmill with ivory sails and a cedar roof, followed by a bridge and a right turn.</textarea>
+ <p>One continuous route from tee to cup. Drag to rotate.</p>
+ <nav><select id="view" aria-label="Preview"><option value="all">Whole course</option><option value="W">Landmark</option><option value="G">Cup and flag</option></select>
+ <select id="direction" aria-label="Reference view"><option value="Sheet">Six views</option><option>Overview</option><option>Top</option><option>Front</option><option>Right</option><option>Back</option><option>Left</option></select><button id="photo">Reference PNG</button></nav>
+ <canvas aria-label="3D course preview"></canvas><output></output>
+ <nav><button id="go">Build in Millbrook</button><button id="glb">Course GLB</button><button id="piece">Piece GLB</button><button id="save">Save JSON</button></nav>
+ <details><summary>Match colors from a reference photo</summary>
+ <p>Choose a material and tap the photo to sample it. The image stays on this device. Attach it separately in MiniMax Code for shape guidance.</p>
+ <nav><label>Choose photo<input id="source" type="file" accept="image/jpeg,image/png,image/webp" hidden></label>
+ <select id="material"><option value="tower|body">Tower</option><option value="roof|cap">Roof</option><option value="door|timber">Wood</option></select></nav>
+ <canvas id="image" hidden></canvas></details>
+ <textarea rows="2" maxlength="480" aria-label="Landmark brief">A tapered stone lighthouse mill with a cedar roof and separate lattice spokes, a bridge over water and a continuous loop through woodland.</textarea>
  <nav><button id="copy">Copy M4 prompt</button><label>Load JSON<input type="file" accept=".json" hidden></label><button id="reset">Willow sample</button></nav>
  <p>Paste the prompt into MiniMax Code and bring its JSON back here. Preview, edits and exports run locally.</p>
  <details><summary>Paste or edit mesh data</summary><textarea rows="6" maxlength="24000" aria-label="Mesh JSON"></textarea><button id="apply">Validate and preview</button></details>
  </section>`;
- const $=q=>ui.querySelector(q),out=$('output'),cv=$('canvas'),brief=$('textarea'),data=$('details textarea');
+ const $=q=>ui.querySelector(q),out=$('output'),cv=$('canvas'),brief=$('section > textarea'),data=$('details textarea');
  const scene=new T.Scene(),cam=new T.OrthographicCamera(-3,3,3,-3,.1,80),renderer=new T.WebGLRenderer({canvas:cv,antialias:true});
  renderer.setPixelRatio(Math.min(2,window.devicePixelRatio));scene.background=new T.Color(0xcee1d7);
  const light=new T.DirectionalLight(0xffe5b4,2.4);light.position.set(4,7,3);
  scene.add(light,new T.HemisphereLight(0xfff9ee,0x8f9683,1.9));
- let design,group,yaw=.47,pitch=.29,drag=null,alive=true;
+ let design,group,rotor,piece,tiles,yaw=.35,pitch=.92,drag=null,alive=true;
+ function frame(az,el,width,height,focus='all'){
+  const c=Math.cos(az),s=Math.sin(az),sn=Math.sin(el),cs=Math.cos(el);
+  const points=focus==='all'?tiles:[tiles.find(t=>t.k===focus)];
+  const xs=points.map(t=>t.x),zs=points.map(t=>-t.z);
+  const mid=v=>(Math.min(...v)+Math.max(...v))/2;
+  const x=mid(xs),z=mid(zs),y=focus==='W'?1.88:focus==='G'?.94:1.45;
+  let h=0;
+  for(const t of points){
+   const u=t.x-x,v=-t.z-z;
+   h=Math.max(h,(Math.abs(u*c-v*s)+2.9)*height/width,Math.abs(u*s+v*c)*sn+2.85*sn+3.35*cs)
+  }
+  if(focus!=='all')h=Math.max(focus==='G'?2.7:3.65,2.9*height/width);
+  Object.assign(cam,{left:-h*width/height,right:h*width/height,top:h,bottom:-h});
+  cam.position.set(x+35*s*cs,y+35*sn,z+35*c*cs);cam.lookAt(x,y,z);cam.updateProjectionMatrix();
+ }
  function draw(){
-  const w=cv.clientWidth,h=cv.clientHeight;if(!h||!w||!alive)return;
-  renderer.setSize(w,h,false);const half=Math.max(3,3.2*h/w);
-  Object.assign(cam,{left:-half*w/h,right:half*w/h,top:half,bottom:-half});
-  cam.position.set(12*Math.sin(yaw)*Math.cos(pitch),1.7+12*Math.sin(pitch),12*Math.cos(yaw)*Math.cos(pitch));cam.lookAt(0,1.7,0);cam.updateProjectionMatrix();renderer.render(scene,cam)
+  const w=cv.clientWidth,h=cv.clientHeight;if(!h||!w||!alive||!group)return;
+  if(cv.width!==Math.floor(w*renderer.getPixelRatio())||cv.height!==Math.floor(h*renderer.getPixelRatio()))renderer.setSize(w,h,false);
+  frame(yaw,pitch,w,h,$('#view').value);renderer.render(scene,cam)
  }
  function dispose(){if(group){scene.remove(group);group.traverse(o=>{o.geometry?.dispose();o.material?.map?.dispose();o.material?.dispose()})}}
  function load(d){
-  const model=sculpt(T,validateMesh(d));dispose();design=d;group=new T.Group();scene.add(group);
-  const maps=new Map();
-  function grain(wood){
-   if(maps.has(wood))return maps.get(wood);
-   const img=document.createElement('canvas');img.width=img.height=256;
-   const g=img.getContext('2d');g.fillStyle='#f6f6f6';g.fillRect(0,0,256,256);
-   let state=119;const random=()=>((state=state*16807%2147483647)/2147483647);
-   for(let i=0;i<18000;i++){
-    g.fillStyle=random()>.5?'#ffffff4d':'#37251835';
-    g.fillRect(random()*256,random()*256,wood?random()*39:1,wood?.5:random()*5)
-   }
-   const map=new T.CanvasTexture(img);map.colorSpace=T.SRGBColorSpace;maps.set(wood,map);return map
-  }
-  function block(color,x,y,z,w,h,l){
-   const obj=new T.Mesh(new T.BoxGeometry(w,h,l),new T.MeshStandardMaterial({color,map:grain(h>.07)}));obj.position.set(x,y,z);group.add(obj)
-  }
-  block(0x654028,0,-.23,0,4,.4,4);block(0x436531,0,-.04,0,4,.06,4);
-  for(let j=0;j<16;j++)block(j%2?0x76a541:0x80ae4a,0,-.015,(j-7.5)/4,2.4,.03,.25);
-  for(const x of [-1,1]){
-   block(0x81512a,1.27*x,.09,0,.14,.18,4);
-   block(0x75513a,x,.48,0,.5,.96,.84);
-   block(0x98592c,x,.12,0,.56,.24,.92)
-  }
-  for(let j=0;j<12;j++)block(j%2?0xaa6836:0x95512d,0,1,(j-5.5)*.17,2.52,.25,.168);
-  for(const x of [-1,1]){
-   for(let i=0;i<6;i++)block(i%2?0xb2a18a:0x99866c,x,.31+i*.12,0,.53,.113,.89);
-   for(let j=0;j<8;j++)block(0xb17a41,x*1.27,.12,(j-3.5)*.49,.16,.22,.053)
-  }
-  model.position.y=1.125;group.add(model);
-  group.name=d.name;group.userData={layout:d.layout,units:'m',entry:[0,0,2],exit:[0,0,-2],width:2.4,clearWidth:1.5};
-  data.value=JSON.stringify(d,null,2);out.textContent=d.name+' · '+d.parts.length+' custom parts · '+d.layout+' · 4 m × 4 m';draw()
+  validateMesh(d);
+  const adjusted={...d,layout:closeLoop(d.layout)};
+  const built=buildPreview(T,adjusted,sculpt);
+  dispose();design=adjusted;group=built.course;piece=built.piece;rotor=built.rotor;tiles=built.tiles;scene.add(group);
+  data.value=JSON.stringify(design);
+  out.textContent=design.name+' · '+tiles.length+' sections · Closed loop · 1 tee · 1 cup · 1 flag';
+  $('#view').onchange=()=>{const v=$('#view').value;yaw=v==='W'?.34+piece.rotation.y:v==='G'?-.52:.35;pitch=v==='all'?.92:v==='W'?.31:.59;draw()};
+  $('#view').onchange()
  }
+ function reference(){
+  const choice=$('#direction').value;
+  const views={Top:[0,Math.PI/2-.001],Front:[0,.43],Right:[Math.PI/2,.43],Back:[Math.PI,.43],Left:[-Math.PI/2,.43],Overview:[.52,.91]};
+  const keys=choice==='Sheet'?Object.keys(views):[choice],tile=keys.length===1?1536:1024;
+  const sheet=document.createElement('canvas');sheet.width=tile*(keys.length===1?1:3);sheet.height=tile*(keys.length===1?1:2);
+  const g=sheet.getContext('2d'),ratio=renderer.getPixelRatio(),angle=rotor?.rotation.z;
+  try{
+   if(rotor)rotor.rotation.z=0;
+   renderer.setPixelRatio(1);renderer.setSize(tile,tile,false);
+   keys.forEach((k,i)=>{
+    frame(...views[k],tile,tile);renderer.render(scene,cam);
+    g.drawImage(cv,i%3*tile,Math.floor(i/3)*tile,tile,tile)
+   });
+   sheet.toBlob(b=>{if(b){save(b,choice+'.png');out.textContent='Reference ready · '+sheet.width+' × '+sheet.height}else out.textContent='PNG could not be encoded.'},'image/png')
+  }finally{if(rotor)rotor.rotation.z=angle;renderer.setPixelRatio(ratio);draw()}
+ }
+ $('#photo').onclick=reference;
+ const photo=$('#source'),image=$('#image');
+ photo.onchange=async()=>{
+  const f=photo.files[0];if(!f)return;
+  if(f.size>15000000||!/^image\/(png|jpeg|webp)$/.test(f.type)){out.textContent='Choose a PNG, JPEG or WebP under 15 MB.';return}
+  const url=URL.createObjectURL(f);
+  try{const img=new Image();img.src=url;await img.decode();
+   image.width=640;image.height=Math.max(1,Math.min(960,Math.round(640*img.height/img.width)));
+   image.getContext('2d').drawImage(img,0,0,image.width,image.height);image.hidden=false;
+   out.textContent='Choose a material, then tap its color in your reference.'
+  }catch{out.textContent='Image could not be read.'}finally{URL.revokeObjectURL(url)}
+ };
+ image.onclick=e=>{
+  const rect=image.getBoundingClientRect(),ctx=image.getContext('2d');
+  const rgb=ctx.getImageData((e.clientX-rect.left)*image.width/rect.width,(e.clientY-rect.top)*image.height/rect.height,1,1).data;
+  const color='#'+[...rgb.slice(0,3)].map(n=>n.toString(16).padStart(2,'0')).join('');
+  const d=structuredClone(design),r=new RegExp($('#material').value,'i');
+  let found=false;
+  for(const p of d.parts)if(r.test(p.name)){p.color=color;found=true}
+  if(found){load(d);out.textContent='Sampled '+color+' · Preview and export updated.'}else out.textContent='This design has no matching material.'
+ };
  function apply(raw){try{if(raw.length>24000)throw Error('JSON exceeds 24 KB');load(JSON.parse(raw.trim().replace(/^```json\s*|\s*```$/gi,'')))}catch(e){out.textContent='Kept previous model. '+e.message}}
  function save(blob,ext){
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=design.name.replace(/[^a-z0-9-]/gi,'-')+'.'+ext;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)
  }
  $('#save').onclick=()=>save(new Blob([JSON.stringify(design)],{type:'application/json'}),'json');
- $('#glb').onclick=async()=>{try{const file=await new Exporter().parseAsync(group,{binary:true});save(new Blob([file],{type:'model/gltf-binary'}),'glb');out.textContent='Exported '+Math.ceil(file.byteLength/1024)+' KB'}catch(e){out.textContent=e.message}};
+ for(const id of ['glb','piece'])$('#'+id).onclick=async()=>{try{
+  const target=id==='piece'?piece.clone():group;
+  if(id==='piece'){target.position.set(0,0,0);target.rotation.set(0,0,0)}
+  const file=await new Exporter().parseAsync(target,{binary:true});save(new Blob([file],{type:'model/gltf-binary'}),id==='piece'?'piece.glb':'glb');out.textContent='Exported '+Math.ceil(file.byteLength/1024)+' KB'}catch(e){out.textContent=e.message}};
  $('#go').onclick=()=>openCourse(design);
  $('#apply').onclick=()=>apply(data.value);$('#reset').onclick=()=>load(willow);
- $('input').onchange=async e=>{const file=e.target.files[0];if(file&&file.size<=24000)apply(await file.text());else out.textContent='Select JSON under 24 KB';e.target.value=''};
+ $('input[accept=".json"]').onchange=async e=>{const file=e.target.files[0];if(file&&file.size<=24000)apply(await file.text());else out.textContent='Select JSON under 24 KB';e.target.value=''};
  $('#copy').onclick=async()=>{
-  const text=meshInstruction+'\nBrief: '+brief.value;
+  const text=meshInstruction+'\nBrief: '+brief.value+(!image.hidden?' Use attached photo for materials and silhouette. Keep the course constraints.':'');
   try{await navigator.clipboard.writeText(text);out.textContent='Prompt copied. Run it in MiniMax Code.'}
   catch{const tmp=document.createElement('textarea');tmp.value=text;$('section').append(tmp);tmp.select();out.textContent='Copy the selected prompt.'}
  };
