@@ -49,6 +49,13 @@ test("Phase 1 Production Service Suite", async (t) => {
   await adminConn.end();
 
   const pool = mysql.createPool({ host: mysqlHost, port: mysqlPort, user: mysqlUser, password: mysqlPassword, database: testDbName, connectionLimit: 5 });
+  t.after(async () => {
+    await pool.end();
+    const cleanupConn = await mysql.createConnection({ host: mysqlHost, port: mysqlPort, user: mysqlUser, password: mysqlPassword });
+    await cleanupConn.query(`DROP DATABASE IF EXISTS \`${testDbName}\``);
+    await cleanupConn.end();
+  });
+
   await pool.query(`
     CREATE TABLE IF NOT EXISTS users (
       phone VARCHAR(32) PRIMARY KEY,
@@ -56,14 +63,9 @@ test("Phase 1 Production Service Suite", async (t) => {
       credits INT NOT NULL DEFAULT 0
     )
   `);
+  // Migration 59 references the legacy pets primary key.
+  await pool.query("CREATE TABLE IF NOT EXISTS pets (id INT PRIMARY KEY) ENGINE=InnoDB");
   await runMigrations(pool);
-
-  t.after(async () => {
-    await pool.end();
-    const cleanupConn = await mysql.createConnection({ host: mysqlHost, port: mysqlPort, user: mysqlUser, password: mysqlPassword });
-    await cleanupConn.query(`DROP DATABASE IF EXISTS \`${testDbName}\``);
-    await cleanupConn.end();
-  });
 
   await t.test("registerAsset creates logical asset and immutable version 1", async () => {
     const { asset, version } = await registerAsset(

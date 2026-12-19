@@ -47,6 +47,7 @@ const PawprintsScreen = lazy(() => import("./components/PawprintsStudio"));
 const FidosStylesScreen = lazy(() => import("./components/FidosStylesScreen"));
 const FurBinScreen = lazy(() => import("./components/FurBinScreen"));
 const PrintShopScreen = lazy(() => import("./components/PrintShopScreen"));
+const MiniGolfStudio = lazy(() => import("./components/MiniGolfStudio"));
 const WagsAdminPanel = lazy(() => import("./components/WagsAdminPanel"));
 const PetHealthScreen = lazy(() => import("./components/PetHealthScreen"));
 const WagsInboxScreen = lazy(() => import("./components/WagsInboxScreen"));
@@ -62,6 +63,7 @@ import DenverPage from "./components/landing/DenverPage";
 import PhiladelphiaPage from "./components/landing/PhiladelphiaPage";
 import GuidesHubPage from "./components/landing/GuidesHubPage";
 import ProductPage from "./components/ProductPage";
+import PetMemorialPage from "./components/landing/PetMemorialPage";
 
 const EMPTY_PROFILE: UserProfile = { fullName: "", email: "", credits: 0, treats: 0, isAdmin: false, city: "", ageVerified: false, acceptedTermsVersion: null, currentTermsVersion: undefined, requiresTermsAcceptance: false };
 
@@ -239,6 +241,7 @@ export default function App() {
   const [creditSuccessMsg, setCreditSuccessMsg] = useState("");
   const [showHelpModal, setShowHelpModal] = useState(false);
   /** Header overflow menu — holds the controls demoted from the icon row. */
+  const [golfOpen,setGolfOpen] = useState(false);
   const [showShellMenu, setShowShellMenu] = useState(false);
 
   const [albums, setAlbums] = useState<Album[]>([]);
@@ -648,6 +651,10 @@ export default function App() {
     return <WarehouseMode isDarkMode={isDarkMode} />;
   }
 
+  // This purchase funnel is a standalone public page: keep it fast, focused,
+  // and available without waiting for a signed-in workspace session.
+  if (currentScreen === Screen.LANDING_MEMORIALS) return <PetMemorialPage />;
+
   if (!authChecked) {
     return (
       <div className={`min-h-screen bg-surface flex items-center justify-center ${isDarkMode ? "dark" : ""}`}>
@@ -859,7 +866,7 @@ export default function App() {
       </a>
       <main id="main-content" tabIndex={-1} className={`flex min-w-0 flex-grow flex-col items-center justify-center pt-16 pb-24 md:pb-0 ${isAuthed ? 'relative w-full md:ml-56 md:w-[calc(100%-14rem)]' : 'w-full'}`}>
         {/* Render public screens regardless of auth state */}
-        {[Screen.DASHBOARD, Screen.LANDING_MODELS, Screen.LANDING_MEMORIALS, Screen.HOW_IT_WORKS, Screen.PRICING].includes(currentScreen) && (
+        {[Screen.DASHBOARD, Screen.LANDING_MODELS, Screen.HOW_IT_WORKS, Screen.PRICING].includes(currentScreen) && (
           <HomePage
             userProfile={userProfile}
             onOpenCreate={() => !isAuthed ? setCurrentScreen(Screen.SIGN_UP) : setCurrentScreen(Screen.CREATE)}
@@ -943,7 +950,10 @@ export default function App() {
 
         {currentScreen === Screen.CREATE && (
           isAuthed
-            ? <PetModelStudio />
+            ? <>
+                {userProfile.isAdmin && <button className="mx-auto my-3 block rounded-xl bg-emerald-900 px-5 py-3 text-white" onClick={()=>setGolfOpen(!golfOpen)}>{golfOpen?'Back to pet studio':'Mini golf · Willow workshop'}</button>}
+                {userProfile.isAdmin && golfOpen ? <Suspense fallback={<p>Loading workshop…</p>}><MiniGolfStudio /></Suspense> : <PetModelStudio />}
+              </>
             : <CreateScreen onNavigate={setCurrentScreen} />
         )}
         {currentScreen === Screen.CREATE_REFERENCE && (

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, chmodSync, existsSync, rmSync, readdirSync, readFileSync } from "node:fs";
+import { writeFileSync, mkdtempSync, mkdirSync, chmodSync, existsSync, rmSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -64,7 +64,11 @@ test("an unwritable directory falls back instead of losing the entry", { skip: p
 test("a directory that cannot be written anywhere still reports the reason", () => {
   // The endpoint's whole purpose is telling a quiet day apart from a broken
   // logger, so the failure text must survive even when nothing was written.
-  __resetRuntimeLoggerStateForTests("/proc/definitely-not-writable");
+  // A regular file cannot contain a child directory, even when running as root.
+  // Recursive mkdir on a missing procfs entry can loop on Linux.
+  const blocked = join(scratch, "not-a-directory");
+  writeFileSync(blocked, "fixture");
+  __resetRuntimeLoggerStateForTests(join(blocked, "logs"));
   const original = console.error;
   try {
     console.error = () => {};

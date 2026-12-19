@@ -79,6 +79,8 @@ test("Phase 2 Real MySQL 8.4 Migrations 20-21 Test Suite", async (t) => {
           credits INT NOT NULL DEFAULT 0
         )
       `);
+      // Migration 59 references the legacy pets primary key.
+      await pool.query("CREATE TABLE IF NOT EXISTS pets (id INT PRIMARY KEY) ENGINE=InnoDB");
       const res = await runMigrations(pool);
       assert.ok(res.applied >= 1, "Must apply migrations up to version 21");
       assert.ok(CURRENT_SCHEMA_VERSION >= 21);

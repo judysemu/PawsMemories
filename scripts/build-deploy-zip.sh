@@ -32,8 +32,10 @@ if [ "${NPM_VERSION%%.*}" -lt 11 ]; then
 fi
 
 COMMIT_SHA=$(git rev-parse HEAD)
-BRANCH=$(git branch --show-current)
+# Use the same provenance precedence as generate-manifest.mjs on detached PR builds.
+BRANCH="${APP_BRANCH:-${GITHUB_HEAD_REF:-${GITHUB_REF_NAME:-$(git branch --show-current)}}}"
 if [ -z "$BRANCH" ]; then BRANCH="detached"; fi
+export APP_BRANCH="$BRANCH"
 
 if [ "$ALLOW_DIRTY" = true ]; then
   ZIP_NAME="pawsome3d-deploy-dirty.zip"

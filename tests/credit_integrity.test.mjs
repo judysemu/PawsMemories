@@ -702,6 +702,7 @@ test("fresh and upgraded real-MySQL schemas converge and concurrent session gran
       INDEX (user_phone),
       INDEX (created_at)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+    await upgradedPool.query("CREATE TABLE IF NOT EXISTS pets (id INT PRIMARY KEY) ENGINE=InnoDB");
     await runMigrations(upgradedPool);
     const upgradedSchema = await creditSchema(upgradedPool);
     assert.deepEqual(upgradedSchema.columns, [{ COLUMN_TYPE: "varchar(190)", IS_NULLABLE: "YES" }]);

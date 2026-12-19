@@ -78,6 +78,8 @@ test("migration 28 clean install enforces Wags ownership and exactly-once ledger
       full_name VARCHAR(120) NULL,
       credits INT NOT NULL DEFAULT 0
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+    // Migration 59 references the legacy pets primary key.
+    await pool.query("CREATE TABLE IF NOT EXISTS pets (id INT PRIMARY KEY) ENGINE=InnoDB");
   } catch {
     t.skip("MySQL server not available, skipping Wags migration integration test.");
     return;

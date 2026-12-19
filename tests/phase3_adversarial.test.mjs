@@ -79,6 +79,8 @@ test.before(async () => {
       is_admin TINYINT(1) DEFAULT 0
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
   `);
+  // Migration 59 references the legacy pets primary key.
+  await pool.query("CREATE TABLE IF NOT EXISTS pets (id INT PRIMARY KEY) ENGINE=InnoDB");
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS credit_transactions (

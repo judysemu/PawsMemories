@@ -81,9 +81,10 @@ export const PAGE_META: Record<string, PageMeta> = {
       "Create a personalized dog figurine with breed, pose, collar, tag, and memorial options.",
   },
   "/pet-memorial-models": {
-    title: "Pet Memorial Models and Keepsakes | Pawsome3D",
+    title: "Digital Pet Memorials & 3D Printed Keepsakes | Pawsome3D",
     description:
-      "Honor a beloved companion with a personalized memorial model designed for physical printing.",
+      "Create an interactive 3D pet memorial from your photos, with an animated remembrance reel and an optional custom 3D printed figurine.",
+    image: "/featured-models/boston-terrier.webp",
   },
   "/barkley": {
     title: "Meet Barkley: A Guided Tour of Pawsome3D",

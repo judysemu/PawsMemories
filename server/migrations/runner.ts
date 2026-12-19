@@ -2455,13 +2455,8 @@ export const MIGRATIONS: Migration[] = [
   {
     version: 52,
     name: "pawprint_purchase_gate",
-    statementRequiresTable: {
-      0: "pawprint_shopify_orders", 1: "pawprint_shopify_orders", 2: "pawprint_shopify_orders",
-      3: "pawprint_shopify_orders", 4: "pawprint_shopify_orders", 5: "pawprint_shopify_orders",
-      6: "pawprint_shopify_orders", 7: "pawprint_shopify_orders", 8: "pawprint_shopify_orders",
-      9: "pawprint_shopify_orders", 10: "pawprint_shopify_orders", 11: "pawprint_shopify_orders",
-      12: "pawprint_shopify_orders", 13: "pawprint_shopify_orders",
-    },
+    // Every statement, including EXECUTE and DEALLOCATE, depends on this table.
+    skipWhenTableMissing: "pawprint_shopify_orders",
     statements: [
       // The gate moved earlier: an order is now created BEFORE any art exists,
       // so creation_id can no longer be NOT NULL. The legacy flow created the

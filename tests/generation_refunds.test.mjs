@@ -30,6 +30,13 @@ test("generation-job refunds are terminal, exact-once, and retryable on real MyS
     await admin.query(`CREATE DATABASE \`${TEST_DB}\``);
     await admin.end();
     pool = mysql.createPool({ ...MYSQL_CONFIG, database: TEST_DB, connectionLimit: 16 });
+    // Release the pool even when schema setup fails.
+    t.after(async () => {
+      await pool.end();
+      const admin = await mysql.createConnection(MYSQL_CONFIG);
+      await admin.query(`DROP DATABASE IF EXISTS \`${TEST_DB}\``);
+      await admin.end();
+    });
     await initializeLegacyUsersTable(pool);
     await pool.query(`CREATE TABLE generation_jobs (
       id INT AUTO_INCREMENT PRIMARY KEY,
@@ -49,13 +56,6 @@ test("generation-job refunds are terminal, exact-once, and retryable on real MyS
   } catch (error) {
     assert.fail(`Real MySQL generation-refund test must run: ${error instanceof Error ? error.message : error}`);
   }
-
-  t.after(async () => {
-    await pool.end();
-    const admin = await mysql.createConnection(MYSQL_CONFIG);
-    await admin.query(`DROP DATABASE IF EXISTS \`${TEST_DB}\``);
-    await admin.end();
-  });
 
   await pool.query(
     `INSERT INTO users (phone, email, password_hash, full_name, credits) VALUES

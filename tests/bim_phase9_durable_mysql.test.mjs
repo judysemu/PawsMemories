@@ -35,6 +35,8 @@ test("migration 29 backs owner-scoped durable BIM idempotency", async (t) => {
         credits INT NOT NULL DEFAULT 0
       )
     `);
+    // Migration 59 references the legacy pets primary key.
+    await pool.query("CREATE TABLE IF NOT EXISTS pets (id INT PRIMARY KEY) ENGINE=InnoDB");
     await runMigrations(pool);
 
     const repository = new DurableBimRepository(pool);
