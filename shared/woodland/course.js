@@ -1,3 +1,5 @@
+import {configure, height, motion, kitSurface, transit} from './play.js';
+export {kitSurface} from './play.js';
 // The last socket must meet the tee from behind, with matching tangents.
 export function plotLoop(layout){
  if(typeof layout!=='string'||!/^T[FLRWBSOHD]{1,16}G$/.test(layout))throw Error('Use one tee and one green with 1–16 sections between them.');
@@ -157,7 +159,7 @@ export function mountLandmark(T,tile,design,sculpt){
 }
 // World space +Z points from the tee to the cup. All renderer positions reflect Z.
 const forks=['','TWRBROHFRDRG','TDBLWLFLROFLLG','TOHRBRSRLDFRRG'];
-export function kitCourse(layout){
+export function kitCourse(layout,options={}){
  if(typeof layout!=='string'||!/^T[FLRWBSOHD]{1,16}G$/.test(layout))throw Error('Use a tee, 1–16 sections and a green.');
  const sign=layout.indexOf('L')>=0&&(!layout.includes('R')||layout.indexOf('L')<layout.indexOf('R'))?-1:1;
  const length=14+2*(layout.length%3),m=length/2,gate=sign*(2.6+(layout.length%3)*.3);
@@ -183,64 +185,118 @@ export function kitCourse(layout){
   }
  }
  if(layout===forks[3])objects.push({k:'H',x:gate+sign*.95,z:m+2.25});
- return {layout,tiles,objects,routes,rocks,gate,m,sign,length,open:true,closed:false,x0:-80,z0:-80,cell:.02,nx:8000,nz:8000,teeX:0,teeZ:0,cupX:0,cupZ:length,cupR:.22};
-}
-export function kitSurface(c,x,z,lie=false){
- const u=x-c.gate,v=z-c.m;
- if(lie){
-  if(x*c.sign>1.4&&Math.abs(v)<1.45&&Math.abs(u)>.68)return 4;
-  if(c.objects.some(t=>t.k==='D'&&Math.hypot((x-t.x)/.72,(z-t.z)/.88)<1))return 3;
-  return 1
- }
- let d=Math.min(8-Math.abs(x),z+2,c.length+2-z);
- for(const [a,b,r] of c.rocks)d=Math.min(d,Math.hypot(x-a,z-b)-r);
- if(c.layout.includes('W'))for(const s of [-1,1]){
-  const a=Math.abs(u-s)-.25,b=Math.abs(v)-.445;
-  d=Math.min(d,Math.hypot(Math.max(a,0),Math.max(b,0))+Math.min(0,Math.max(a,b)))
- }
- for(const t of c.objects)if(t.k!=='D')d=Math.min(d,Math.hypot(x-t.x,z-t.z)-({H:.34,O:.26,S:.66})[t.k]);
- return d
+ return configure({layout,tiles,objects,routes,rocks,gate,m,sign,length,open:true,closed:false,x0:-80,z0:-80,cell:.02,nx:8000,nz:8000,teeX:0,teeZ:0,cupX:0,cupZ:length,cupR:.22},options);
 }
 function forkMesh(T,c,design,sculpt){
  const root=new T.Group(),kit=makeCourseKit(T,root),{box,cyl,group}=kit;
  const {m,length:L,gate:g,sign:s}=c;
  const block=(name,col,x,y,z,w,h,d)=>box(root,name,col,x,y,-z,w,h,d);
  for(const a of [-1,1]){
-  block('Outer bank',0x587f37,5*a,-.3,m,6,.6,L+4);
+  block('Outer bank',0x587f37,5*a,-.77,m,6,.34,L+4);
   block('Perimeter',0x874f2c,8.1*a,.14,m,.2,.28,L+4);
   block('Perimeter',0x874f2c,0,.14,m+a*(m+2.1),16.4,.28,.2);
  }
- block('Meadow',0x587f37,0,-.3,m-2,4,.6,L);
+ block('Meadow',0x587f37,0,-.77,m-2,4,.34,L);
  const green=group('Green',0,0,-L);makeCourseKit(T,green).green(0x93bc51,0x587f37);
  kit.tee();
- for(const [i,route] of c.routes.entries()){
-  let x=0,z=0;
-  for(const [a,b] of route){
-   const width=i?1.4:2.85;
-   const strip=block(i?'Shortcut':'Scenic fairway',i?0xabc35b:0x88af49,(x+a)/2,.001,(z+b)/2,width,.003,Math.hypot(a-x,b-z));
-   strip.rotation.y=-Math.atan2(a-x,b-z);
-   if(b===L){const len=Math.hypot(a-x,b-z);strip.scale.z=(len-1.2)/len;strip.position.x-=.6*(a-x)/len;strip.position.z+=.6*(b-z)/len}
-   if(b!==L)cyl(root,'Apron',i?0xabc35b:0x88af49,a,.001,-b,width/2,width/2,.004);
-   x=a;z=b;
+ // Shared height and lie functions drive the visible turf and ball.
+ const t=c.transfer,rule=c.rules;
+ const nx=160,nz=(L+4)*10,geo=new T.PlaneGeometry(16,L+4,nx,nz);
+ geo.rotateX(-Math.PI/2);geo.translate(0,0,-m);
+ const pos=geo.attributes.position,colors=[],faces=[];
+ for(let j=0;j<pos.count;j++){
+  const x=pos.getX(j),z=-pos.getZ(j);
+  pos.setY(j,height(c,x,z));
+  const lie=kitSurface(c,x,z,true);
+  const col=new T.Color(lie===2?0x4f7937:lie===3?0xeac886:lie===6?0x96bb56:0x81aa43);
+  col.multiplyScalar(1+(.035+Math.abs(rule.grain)*.12)*Math.sin(z*6));
+  colors.push(col.r,col.g,col.b)
+ }
+ for(let j=0;j<geo.index.count;j+=3){
+  const ids=[geo.index.getX(j),geo.index.getX(j+1),geo.index.getX(j+2)];
+  const x=ids.reduce((a,i)=>a+pos.getX(i),0)/3,z=-ids.reduce((a,i)=>a+pos.getZ(i),0)/3;
+  if(Math.abs(x)<2&&z>L-2)continue;
+  if(x*s>1.4&&Math.abs(z-m)<1.45)continue;
+  if(['pipe','false'].includes(t.kind)&&Math.hypot(x-t.x,z-t.z)<.29)continue;
+  if(t.kind==='pipe'&&Math.hypot(x-t.x,z-t.end)<.29)continue;
+  faces.push(...ids)
+ }
+ geo.setIndex(faces);geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));geo.computeVertexNormals();
+ const normals=geo.attributes.normal;
+ for(let i=0;i<normals.count;i++)if(normals.getY(i)===0)normals.setXYZ(i,0,1,0);
+ const turf=new T.Mesh(geo,new T.MeshStandardMaterial({vertexColors:true,roughness:.96}));
+ turf.name='Contoured turf';root.add(turf);
+ for(const side of [-1,1]){
+  block('Soil',0x69452e,side*8,-.41,m,.06,.96,L+4);
+  block('Soil',0x69452e,0,-.41,m+side*(m+2),16,.96,.06)
+ }
+ block('Creek',0x388fa4,4.7*s,-.048,m,6.6,.06,2.9);
+ const bridge=group('Bridge hinge',g,.01,-(m-1.5));
+ for(let i=0;i<19;i++)box(bridge,'Bridge deck',i%2?0xa46b3c:0xc38a55,0,0,-.08-i*.158,1.36,.03,.153);
+ const gate=group('Timed gate',g,.06,-c.hazard.z);
+ if(['windmill','watermill'].includes(rule.crossing)){
+  box(gate,'Gate spar',0xb64325,0,0,0,1.42,.11,.1);
+  for(const side of [-1,1])box(gate,'Trim',0xffeaca,side*.37,0,0,.18,.12,.11)
+ }
+ if(t.kind!=='none'){
+  const rim=z=>{
+   const ring=new T.Mesh(new T.TorusGeometry(.32,.047,10,48),new T.MeshStandardMaterial({color:0xb57335}));
+   ring.name='Transfer rim';ring.rotation.x=Math.PI/2;ring.position.set(t.x,height(c,t.x,z)+.025,-z);root.add(ring)
+  };
+  if(t.kind!=='loop')rim(t.z);
+  if(t.kind==='pipe')rim(t.end);
+  if(t.kind==='false')cyl(root,'Return spring',0x322820,t.x,height(c,t.x,t.z)-.14,-t.z,.32,.32,.13);
+  else{
+   const pts=Array.from({length:81},(_,i)=>{const [x,y,z]=transit(c,i/80);return new T.Vector3(x,y,-z)});
+   const path=new T.CatmullRomCurve3(pts);
+   const tube=new T.Mesh(new T.TubeGeometry(path,96,t.kind==='loop'?.19:.24,18,false),new T.MeshStandardMaterial({color:0xc37b42,side:T.DoubleSide,transparent:true,opacity:t.kind==='loop'?.48:1}));
+   tube.name=t.kind==='loop'?'Loop track':'Buried pipe';root.add(tube)
   }
  }
- block('Creek',0x388fa4,4.7*s,.006,m,6.6,.006,2.9);
- for(let i=0;i<19;i++)block('Bridge deck',i%2?0xa46b3c:0xc38a55,g,.022,m+(i-9)*.16,1.36,.03,.153);
  for(const [x,z,r] of c.rocks){
   cyl(root,'Granite',0x807e71,x,r*.23,-z,r*.82,r,r*.46);
   cyl(root,'Moss',0x456634,x,r*.49,-z,r*.65,r*.82,r*.08)
  }
  let piece=group('Crossing',g,0,-m),rotor;
- if(c.layout.includes('W'))rotor=mountLandmark(T,piece,design,sculpt);
+ if(rule.crossing==='windmill')rotor=mountLandmark(T,piece,design,sculpt);
+ else if(rule.crossing==='watermill'){
+  rotor=group('Water wheel',s*1.46,.81,0,piece);
+  for(let i=0;i<12;i++){
+   const arm=group('Paddle',0,0,0,rotor);arm.rotation.x=i*Math.PI/6;
+   box(arm,'Oak spoke',0x815028,0,.46,0,.09,.92,.075);
+   box(arm,'Bucket',0xbd8046,0,.92,0,.57,.1,.32)
+  }
+  for(const side of [-1,1])box(piece,'Stone pier',0x8a775e,side,.46,0,.5,.92,.89);
+  box(piece,'Mill beam',0x673a21,0,1,0,2.8,.17,.6)
+ }
  for(const {k,x,z} of c.objects){
+  const start=root.children.length;
   if(k==='D')cyl(root,'Sand',0xe8bc79,x,.006,-z,.72,.72,.01).scale.z=.88/.72;
   if(k==='H'){cyl(root,'Honey pot',0xa85422,x,.32,-z,.34,.34,.64);cyl(root,'Honey',0xffbd23,x,.65,-z,.29,.29,.035)}
   if(k==='O'){cyl(root,'Oak',0x644326,x,.94,-z,.19,.26,1.88);for(let j=0;j<3;j++)cyl(root,'Crown',0x386338,x,1.7+j*.4,-z,.63-j*.18,1-j*.18,.75)}
   if(k==='S'){cyl(root,'Cabin',0x966036,x,.54,-z,.66,.66,1.08);cyl(root,'Roof',0x743c25,x,1.34,-z,.06,.85,.58)}
+  for(const child of root.children.slice(start))child.position.y+=height(c,x,z);
  }
  root.name=design.name;
  root.userData={layout:c.layout,routes:c.routes,collision:{coordinates:'X right, Z forward, negate Z for GLB',perimeter:[-8,8,-2,c.length+2],rocks:c.rocks,objects:c.objects,bridgeCenter:[c.gate,c.m],bridgeWidth:1.36,creekDepth:2.9,creekSide:c.sign,cup:[0,c.length,.22],tee:[0,0]},units:'metres'};
- return {course:root,piece,rotor,tiles:[...c.tiles,{x:-8,z:-2},{x:8,z:L+2}]}
+ root.userData.miniGolf=c;
+ const animate=time=>{
+  const a=motion(c,time);
+  if(rotor){if(rule.crossing==='watermill')rotor.rotation.x=a.angle;else rotor.rotation.z=a.angle}
+  if(rule.crossing==='drawbridge')bridge.rotation.x=a.lift*.96;
+  gate.position.y=a.blocked?.06:.79;
+ };
+ animate(0);
+ const moving=[rotor,rule.crossing==='drawbridge'?bridge:null,gate.children.length?gate:null].filter(Boolean);
+ const keys=Array.from({length:121},(_,i)=>c.hazard.period*i/120);
+ const tracks=moving.map(node=>{
+  const values=[];
+  for(const time of keys){animate(time);values.push(...(node===gate?node.position:node.quaternion).toArray())}
+  return node===gate?new T.VectorKeyframeTrack(node.uuid+'.position',keys,values,T.InterpolateDiscrete):new T.QuaternionKeyframeTrack(node.uuid+'.quaternion',keys,values)
+ });
+ animate(0);
+ const animations=tracks.length?[new T.AnimationClip('Crossing',c.hazard.period,tracks)]:[];
+ return {course:root,piece,rotor,animate,animations,config:c,tiles:[...c.tiles,{x:-8,z:-2},{x:8,z:L+2}]}
 }
 
-export function buildPreview(T,d,sculpt){return forkMesh(T,kitCourse(d.layout),d,sculpt)}
+export function buildPreview(T,d,sculpt,options={}){return forkMesh(T,kitCourse(d.layout,options),d,sculpt)}

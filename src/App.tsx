@@ -241,7 +241,7 @@ export default function App() {
   const [creditSuccessMsg, setCreditSuccessMsg] = useState("");
   const [showHelpModal, setShowHelpModal] = useState(false);
   /** Header overflow menu — holds the controls demoted from the icon row. */
-  const [golfOpen,setGolfOpen] = useState(false);
+  const [golfOpen,setGolfOpen] = useState(()=>new URLSearchParams(window.location.search).get('studio')==='golf');
   const [showShellMenu, setShowShellMenu] = useState(false);
 
   const [albums, setAlbums] = useState<Album[]>([]);

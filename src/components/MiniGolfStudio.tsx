@@ -1,3 +1,4 @@
+import runtime from '../../shared/woodland/play.js?raw';
 import React,{useEffect,useRef} from 'react';
 import * as THREE from 'three';
 import {GLTFExporter} from 'three/examples/jsm/exporters/GLTFExporter.js';
@@ -14,6 +15,6 @@ export default function MiniGolfStudio(){
  const root=useRef<HTMLDivElement>(null);
  useEffect(()=>mountStudio(root.current,THREE,GLTFExporter,(d:unknown)=>{
   window.open('https://millbrook-crossing.rob353827.chatgpt.site/#mesh='+encodeURIComponent(JSON.stringify(d)),'_blank','noopener,noreferrer')
- },requestDesign),[]);
+ },requestDesign,runtime),[]);
  return <div ref={root}/>;
 }

@@ -1,3 +1,5 @@
+import {zipSync,strToU8} from 'three/examples/jsm/libs/fflate.module.js';
+import {lies,motion} from './play.js';
 import {mountViews,angles} from './views.js';
 import {readSheet,honeySheet,sheetDesign} from './blueprint.js';
 import {TestBall} from './shot.js';
@@ -6,7 +8,7 @@ import {meshInstruction,validateMesh,sculpt} from './mesh.js';
 import willow from './willow.js';
 
 // Same private preview on Pawsome3D and in Millbrook. No network on mount.
-export function mountStudio(root,T,Exporter,openCourse,generate=null){
+export function mountStudio(root,T,Exporter,openCourse,generate=null,runtime=""){
  const ui=root.attachShadow?root.shadowRoot||root.attachShadow({mode:'open'}):root;
  ui.innerHTML=`<style>
  *{box-sizing:border-box}section{background:#132b26;color:#fff6df;max-width:900px;margin:auto;padding:18px;border-radius:20px;font:15px/1.4 system-ui}
@@ -22,7 +24,7 @@ export function mountStudio(root,T,Exporter,openCourse,generate=null){
  nav{margin:7px 0}#photo{background:#e0efda;color:#214335}
  #viewGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px}
  #viewGrid article{background:#203f36;padding:10px;border-radius:12px}#viewGrid canvas{height:auto;cursor:default;margin:8px 0}#viewGrid button{padding:8px;font-size:12px}#viewGrid nav{justify-content:flex-start}
- #multi{background:#0e211e;padding:6px 12px;border-radius:12px;margin:10px 0}#multi summary{font-weight:700;color:#ffd689}
+ fieldset{border:1px solid #557762;border-radius:12px}input[type=number]{width:68px;font:inherit;padding:5px}#package,#swing{background:#ffcb6b;color:#183329} #multi{background:#0e211e;padding:6px 12px;border-radius:12px;margin:10px 0}#multi summary{font-weight:700;color:#ffd689}
  </style><section><header><h2>Willow workshop</h2><small>PAWSOME3D / MINI GOLF</small></header>
  <p>Take the wide fairway or risk the narrow bridge. Drag to rotate.</p>
  <nav><select id="view" aria-label="Preview"><option value="all">Whole course</option><option value="W">Landmark</option><option value="G">Cup and flag</option></select>
@@ -31,10 +33,21 @@ export function mountStudio(root,T,Exporter,openCourse,generate=null){
  <details id="multi"><summary>Multiviews · Upload, remove or download</summary>
  <p>Match each angle to its render. Uploaded images guide surface colors in the preview and GLB. Geometry stays fixed. Remove a view to exclude its colors and image. Restore brings back the generated angle.</p>
  <nav><span id="viewStatus" role="status"></span><button id="zipViews">Download selected ZIP</button></nav>
- <div id="viewGrid"></div><p>Images stay on this device. Save the ZIP before changing designs or leaving. JSON only saves the base design.</p></details>
+ <div id="viewGrid"></div><p>Images stay on this device. Save the ZIP before changing designs or leaving. JSON saves the base design and hole settings.</p></details>
+ <fieldset id="rules"><legend>Hole settings</legend>
+ <nav><label>Crossing <select id="crossing"><option value="windmill">Windmill</option><option value="watermill">Watermill</option><option value="drawbridge">Drawbridge</option><option value="fixed">Open bridge</option></select></label>
+ <label>Side hazard <select id="special"><option value="pipe">Underground pipe</option><option value="loop">Loop track</option><option value="false">False cup</option><option value="none">None</option></select></label>
+ <label>Par <select id="par"><option>2</option><option selected>3</option><option>4</option><option>5</option><option>6</option><option>7</option></select></label></nav>
+ <nav><label>Hill (m) <input type="number" min="0" max=".36" step=".01" id="hill" value=".16"></label>
+ <label>Grain (%) <input type="number" min="-35" max="35" id="grain" value="13"></label>
+ <label>Max m/s <input type="number" id="maxSpeed" min="5" max="11" step=".01" value="7.88"></label></nav></fieldset>
+ <p>Positive grain favors shots toward the green. A water miss costs one penalty stroke. Adjust aim from straight ahead, then putt again from your lie.</p>
+ <nav><label>Aim ° <input id="bearing" type="number" min="-180" max="180" value="0"></label>
+ <label>Power <input id="strength" type="range" min="1" max="100" value="55"><span id="percent">55%</span></label>
+ <button id="swing">Putt</button><button id="waitGate">Wait 1 s</button><button id="restart">Back to tee</button></nav>
  <nav><button id="longShot">Test wide route</button><button id="shortShot">Test shortcut</button><button id="straight">Test direct shot</button></nav>
- <p>Tests use the standalone map. Millbrook uses its original layout. Export Course GLB for the split fairways.</p>
- <nav><button id="go">Open legacy Millbrook layout</button><button id="glb">Course GLB</button><button id="piece">Piece GLB</button><button id="save">Save JSON</button></nav>
+ <p>Course GLB includes terrain, animated hazards and rule data. Course ZIP adds the physics engine and example. Millbrook uses its original layout.</p>
+ <nav><button id="go">Open legacy Millbrook layout</button><button id="package">Course ZIP</button><button id="glb">Course GLB</button><button id="piece">Piece GLB</button><button id="save">Save JSON</button></nav>
  <details><summary>Read a course blueprint or match photo colors</summary>
  <p>Use a full, upright Honey Bee technical sheet. For similar layouts, check the three crops before using the main view. Tap a photo to sample colors. Images stay local.</p>
  <nav><label>Choose blueprint or photo<input id="source" type="file" accept="image/jpeg,image/png,image/webp" hidden></label>
@@ -43,7 +56,7 @@ export function mountStudio(root,T,Exporter,openCourse,generate=null){
  <button id="split" hidden>Split 4:3 sheet</button><p id="report" role="status"></p><div id="panels" hidden></div>
  <button hidden id="primary">Save main view PNG</button> <button hidden id="use">Preview Honey Bee template</button> <button id="clearSheet" hidden>Clear reference</button></details>
  <textarea rows="2" maxlength="480" aria-label="Landmark brief">A tapered stone lighthouse mill with a cedar roof and separate lattice spokes, a bridge over water and two routes through woodland.</textarea>
- <nav><button id="copy">Copy M4 prompt</button><label>Load JSON<input type="file" accept=".json" hidden></label><button id="reset">Willow sample</button></nav>
+ <nav><button id="parse">Apply hole settings from brief</button><button id="copy">Copy M4 prompt</button><label>Load JSON<input type="file" accept=".json" hidden></label><button id="reset">Willow sample</button></nav>
  <p>Paste the prompt into MiniMax Code and bring its JSON back here. Preview, edits and exports run locally.</p>
  <details><summary>Paste or edit mesh data</summary><textarea rows="6" maxlength="24000" aria-label="Mesh JSON"></textarea><button id="apply">Validate and preview</button></details>
  </section>`;
@@ -73,13 +86,41 @@ export function mountStudio(root,T,Exporter,openCourse,generate=null){
   if(cv.width!==Math.floor(w*renderer.getPixelRatio())||cv.height!==Math.floor(h*renderer.getPixelRatio()))renderer.setSize(w,h,false);
   frame(yaw,pitch,w,h,$('#view').value);renderer.render(scene,cam)
  }
- let animation=0;
- const marble=new T.Mesh(new T.SphereGeometry(.16,20,16),new T.MeshStandardMaterial({color:0xffffff}));
+ let animation=0,map,player;
+ const options=()=>({crossing:$('#crossing').value,special:$('#special').value,par:+$('#par').value,hill:+$('#hill').value,grain:+$('#grain').value/100,maxSpeed:+$('#maxSpeed').value});
+ function showPlayer(){
+  const b=player,c=map.config;
+  marble.visible=b.state!==4;
+  marble.position.set(b.x,b.state===5?b.trackY:b.Height(b.x,b.z)+.14-b.fall,-b.z);
+  map.animate(b.clock);
+  const delta=b.strokes-c.rules.par;
+  const text=b.state===4?'Holed · '+(delta===0?'Even par':(delta>0?'+':'')+delta):b.state===5?c.rules.special:lies[b.ClassAt(b.x,b.z)];
+  out.textContent=text+' · '+b.strokes+' strokes · Par '+c.rules.par+' · '+Math.hypot(b.vx,b.vz).toFixed(2)+' m/s · '+(motion(c,b.clock).blocked?'Closed':'Open')+' · '+b.event;
+  draw()
+ }
+ $('#strength').oninput=()=>$('#percent').textContent=$('#strength').value+'%';
+ $('#restart').onclick=()=>{stopShot();player.Reset();showPlayer()};
+ $('#waitGate').onclick=()=>{if(player.state===0){stopShot();player.clock++;showPlayer()}};
+ $('#swing').onclick=()=>{
+  if(player.state!==0)return;
+  stopShot();$('#view').value='all';$('#view').onchange();
+  player.Shoot(+$('#bearing').value*Math.PI/180,+$('#strength').value/100);
+  let last=performance.now(),debt=0;
+  function tick(now){
+   debt+=Math.min(.1,(now-last)/1000);last=now;
+   while(debt>=1/120){player.Tick(1/120);debt-=1/120}
+   showPlayer();if(player.state!==0&&player.state!==4)animation=requestAnimationFrame(tick)
+  }
+  animation=requestAnimationFrame(tick)
+ };
+ $('#rules').onchange=()=>{for(const e of ui.querySelectorAll('#rules input'))if(!e.reportValidity())return;load(design,false)};
+
+ const marble=new T.Mesh(new T.SphereGeometry(.112,20,16),new T.MeshStandardMaterial({color:0xffffff}));
  scene.add(marble);marble.visible=false;
- function stopShot(){cancelAnimationFrame(animation);marble.visible=false}
+ function stopShot(){cancelAnimationFrame(animation);if(player&&player.state!==0&&player.state!==4)player.Reset();marble.visible=false;map?.animate(0)}
  function demo(index){
   stopShot();$('#view').value='all';$('#view').onchange();
-  const c=kitCourse(design.layout),ball=new TestBall(c);
+  const c=map.config,ball=new TestBall(c);
   const route=index===2?[[0,c.length]]:c.routes[index];
   const frames=[];
   for(const [x,z] of route){
@@ -94,13 +135,13 @@ export function mountStudio(root,T,Exporter,openCourse,generate=null){
    }
    ball.Shoot(angle,index===2?.8:chosen);
    for(let i=0;i<1650&&ball.state!==4&&ball.state!==0;i++){
-    ball.Tick(1/120);frames.push([ball.x,.17-ball.fall,-ball.z])
+    ball.Tick(1/120);frames.push([ball.x,ball.state===5?ball.trackY:ball.Height(ball.x,ball.z)+.14-ball.fall,-ball.z,ball.clock])
    }
   }
   const start=performance.now();marble.visible=true;out.textContent='Simulating shot…';
   function step(now){
    const i=Math.max(0,Math.floor((now-start)*.48));
-   if(i<frames.length){marble.position.set(...frames[i]);draw();animation=requestAnimationFrame(step)}
+   if(i<frames.length){marble.position.set(...frames[i]);map.animate(frames[i][3]);draw();animation=requestAnimationFrame(step)}
    else{marble.visible=false;draw();out.textContent=index===2?(ball.z<c.m?'Direct shot blocked':'Check barrier'):(ball.state===4?'Holed in '+ball.strokes+' · '+ball.penalties+' penalties':'Route needs review')}
   }
   animation=requestAnimationFrame(step)
@@ -110,10 +151,10 @@ export function mountStudio(root,T,Exporter,openCourse,generate=null){
  function load(d,reset=true){
   validateMesh(d);
   const adjusted=d;
-  const built=buildPreview(T,adjusted,sculpt);
-  dispose();design=adjusted;group=built.course;piece=built.piece;rotor=built.rotor;tiles=built.tiles;scene.add(group);
+  const built=buildPreview(T,adjusted,sculpt,options());
+  dispose();map=built;player=new TestBall(map.config);design=adjusted;group=built.course;piece=built.piece;rotor=built.rotor;tiles=built.tiles;scene.add(group);
   data.value=JSON.stringify(design);
-  out.textContent=design.name+' · '+tiles.length+' sections · Two routes · 1 tee · 1 cup · 1 flag';
+  out.textContent=design.name+' · Par '+map.config.rules.par+' · Two routes · 1 tee · 1 cup · 1 flag';
   $('#view').onchange=()=>{const v=$('#view').value;yaw=v==='W'?.34+piece.rotation.y:v==='G'?-.52:.35;pitch=v==='all'?.92:v==='W'?.31:.59;draw()};
   updateViews(group,reset);$('#view').onchange()
  }
@@ -175,18 +216,55 @@ export function mountStudio(root,T,Exporter,openCourse,generate=null){
   for(const p of d.parts)if(r.test(p.name)){p.color=color;found=true}
   if(found){load(d,false);out.textContent='Sampled '+color+' · Preview and export updated.'}else out.textContent='This design has no matching material.'
  };
- function apply(raw){try{if(raw.length>24000)throw Error('JSON exceeds 24 KB');load(JSON.parse(raw.trim().replace(/^```json\s*|\s*```$/gi,'')))}catch(e){out.textContent='Kept previous model. '+e.message}}
+ function setRules(o){
+  for(const k of Object.keys(options())){
+   if(o[k]===undefined)continue;
+   const el=$('#'+k),prior=el.value;
+   el.value=String(k==='grain'?Math.round(o[k]*100):o[k]);
+   if(!el.value||!el.validity.valid)el.value=prior
+  }
+ }
+ function readBrief(){
+  const text=brief.value.toLowerCase(),opts={};
+  if(/water[ -]?mill/.test(text))opts.crossing='watermill';
+  else if(/draw[ -]?bridge/.test(text))opts.crossing='drawbridge';
+  else if(/wind[ -]?mill/.test(text))opts.crossing='windmill';
+  if(/false (hole|cup)/.test(text))opts.special='false';
+  else if(/loop(ed)? track|loop.the.loop/.test(text))opts.special='loop';
+  else if(/pipe|underground|drop hole/.test(text))opts.special='pipe';
+  const par=text.match(/par[ -]?([2-7])/);if(par)opts.par=Number(par[1]);
+  if(/flat/.test(text))opts.hill=0;else if(/hilly|steep/.test(text))opts.hill=.3;
+  if(/against the grain/.test(text))opts.grain=-.2;else if(/with the grain/.test(text))opts.grain=.2;
+  setRules(opts)
+ }
+ $('#parse').onclick=()=>{readBrief();load(design,false)};
+ function apply(raw){try{
+  if(raw.length>32000)throw Error('JSON exceeds 32 KB');
+  const parsed=JSON.parse(raw.trim().replace(/^```json\s*|\s*```$/gi,''));
+  if(parsed.format==='pawsome3d.hole/1'){validateMesh(parsed.design);setRules(parsed.settings);load(parsed.design)}
+  else load(parsed)
+ }catch(e){out.textContent='Kept previous model. '+e.message}}
  function save(blob,ext){
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=design.name.replace(/[^a-z0-9-]/gi,'-')+'.'+ext;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)
  }
- $('#save').onclick=()=>save(new Blob([JSON.stringify(design)],{type:'application/json'}),'json');
- for(const id of ['glb','piece'])$('#'+id).onclick=async()=>{try{
+ $('#save').onclick=()=>save(new Blob([JSON.stringify({format:'pawsome3d.hole/1',design,settings:options()})],{type:'application/json'}),'json');
+ for(const id of ['glb','piece','package'])$('#'+id).onclick=async()=>{try{
+  stopShot();draw();
   const target=id==='piece'?piece.clone():group;
+  if(id==='piece'&&!piece.children.length)throw Error('Open bridge has no landmark. Export the complete course.');
   if(id==='piece'){target.position.set(0,0,0);target.rotation.set(0,0,0)}
-  const file=await new Exporter().parseAsync(target,{binary:true});save(new Blob([file],{type:'model/gltf-binary'}),id==='piece'?'piece.glb':'glb');out.textContent='Exported '+Math.ceil(file.byteLength/1024)+' KB'}catch(e){out.textContent=e.message}};
+  const file=await new Exporter().parseAsync(target,{binary:true,animations:id==='piece'?[]:map.animations});
+  if(id==='package'){
+   const bytes=zipSync({'course.glb':new Uint8Array(file),'course.json':strToU8(JSON.stringify(map.config,null,2)),'play.mjs':strToU8(runtime),
+    'example.mjs':strToU8("import {readFileSync} from 'node:fs';import {TestBall} from './play.mjs';const c=JSON.parse(readFileSync(new URL('./course.json',import.meta.url)));const b=new TestBall(c);b.Shoot(0,.7);for(let i=0;i<1800&&b.state!==0&&b.state!==4;i++)b.Tick(c.rules.step);console.log('First shot',b.x,b.z,b.strokes,b.event);"),
+    'README.txt':strToU8("Run node example.mjs to simulate a shot. Import TestBall from play.mjs and construct with course.json or the root miniGolf extras. Shoot(angleRadians, power0to1) when resting. Zero aims toward the flag. Tick at 120 Hz. World position is [x, state===5 ? trackY : Height(x,z)+Radius-fall, -z]. States 0 rest, 1 rolling, 2 water, 3 sinking, 4 finished, 5 transfer. Strokes include penalties. Score relative to rules.par. Sync the Crossing clip to clock in seconds. A GLB viewer alone only renders the course.")
+   },{level:1});
+   save(new Blob([bytes],{type:'application/zip'}),'course.zip');out.textContent='Course ZIP ready · GLB, rules, simulation and example';return
+  }
+  save(new Blob([file],{type:'model/gltf-binary'}),id==='piece'?'piece.glb':'glb');out.textContent='Exported '+Math.ceil(file.byteLength/1024)+' KB'}catch(e){out.textContent=e.message}};
  $('#go').onclick=()=>openCourse(design);
  $('#apply').onclick=()=>apply(data.value);$('#reset').onclick=()=>{clearSheet();brief.value=brief.defaultValue;load(willow)};
- $('input[accept=".json"]').onchange=async e=>{const file=e.target.files[0];if(file&&file.size<=24000)apply(await file.text());else out.textContent='Select JSON under 24 KB';e.target.value=''};
+ $('input[accept=".json"]').onchange=async e=>{const file=e.target.files[0];if(file&&file.size<=32000)apply(await file.text());else out.textContent='Select JSON under 32 KB';e.target.value=''};
  $('#copy').onclick=async()=>{
   const text=meshInstruction+(sheet?' Only reconstruct the main isometric. A plan is placement guidance. A detail, inset or cutaway is the SAME object. Never copy legends, callouts, dimensions or title blocks.':'')+'\nBrief: '+brief.value+(!image.hidden?' Use attached photo for materials and silhouette. Keep the course constraints.':'');
   try{await navigator.clipboard.writeText(text);out.textContent='Prompt copied. Run it in MiniMax Code.'}
@@ -197,7 +275,7 @@ export function mountStudio(root,T,Exporter,openCourse,generate=null){
   b.onclick=async()=>{
    if(!confirm('Send the brief to MiniMax for one potentially billable API request? Desktop credits are separate.'))return;
    b.disabled=true;out.textContent='Requesting one design…';
-   try{const result=await generate(brief.value);if(alive){load(sheet?.score>=.89&&brief.value===honeySheet.brief?{...result.design,name:honeySheet.name,layout:honeySheet.layout}:result.design);if(result.cached)out.textContent+=' · cached'}}
+   try{const result=await generate(brief.value);if(alive){readBrief();load(sheet?.score>=.89&&brief.value===honeySheet.brief?{...result.design,name:honeySheet.name,layout:honeySheet.layout}:result.design);if(result.cached)out.textContent+=' · cached'}}
    catch(e){out.textContent=e.message}finally{b.disabled=false}
   }
  }
